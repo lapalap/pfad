@@ -12,13 +12,13 @@
     {"name": "Zeynep Akata", "affiliations": "1,2,3"}
   ],
   "institutions": [
-    {"mark": "1", "name": "Technical University of Munich"},
+    {"mark": "1", "name": "TU Munich"},
     {"mark": "2", "name": "Helmholtz Munich"},
     {"mark": "3", "name": "Munich Center for Machine Learning"},
     {"mark": "4", "name": "BIFOLD"},
-    {"mark": "5", "name": "Technical University of Berlin"}
+    {"mark": "5", "name": "TU Berlin"}
   ],
-  "eyebrow": "Research article",
+  "eyebrow": "NeurIPS 2026",
   "repository": "https://github.com/lapalap/pfad",
   "citation_key": "bykov2026pfad"
 }
@@ -26,7 +26,6 @@
 
 <figure id="projection">
   <pfad-projection></pfad-projection>
-  <figcaption><strong>Figure 1.</strong> A schematic bell curve unfolds into a single object. Its car and dog shadows illustrate two response patterns in InceptionV1 neuron <code>mixed4d:417</code>. The optical construction is inspired by <em>Gödel, Escher, Bach</em>.</figcaption>
 </figure>
 
 ## What the strongest images leave out {#examples}
