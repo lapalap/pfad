@@ -3,6 +3,7 @@
   // when a light lines up with the direction one group of points varies least along, that group's shadow
   // snaps into a silhouette on the wall (a vehicle, then a dog). Those points then take the light's colour.
   // An illustration of PFAD: each light stands in for one expert's direction in the embedding space.
+  // The scene has no text; it loops slowly and can be turned by dragging or with the arrow keys.
   const TAU = 2 * Math.PI;
   const ink = "#49423d", amber = "#b36332", teal = "#357981", line = "#d5d0cc", wash = "#f8f7f5";
   const deepAmber = "#93491f", deepTeal = "#27626a";
@@ -13,14 +14,9 @@
   const START_ANGLE = 0.62;  // lights start this far (radians) from the revealing direction
   const LAMP = 150;          // lamp distance from the centre of the cloud
   const CELL = 2.0;          // shadow raster cell (world units)
-  const STEPS = [
-    [0, "Each point is an image, placed by its embedding. Together they look like noise."],
-    [2.1, "A light from one direction: its shadow is still a blur…"],
-    [4.6, "…until the direction lines up, and one group of images casts a vehicle."],
-    [7.7, "A second direction reveals another group: dogs."],
-    [11.6, "Two directions, two experts. Grey points are left unexplained."],
-  ];
-  const END = 12.6;
+  const END = 12.6;           // both shadows revealed
+  const FADE = [16.5, 18.5];  // lights fade and colours return before the next loop
+  const LOOP = 19.5;
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (time, start, end) => {
@@ -63,12 +59,25 @@
       }
     }
     const points = [];
-    const add = (x, y, z, group) => points.push({x, y, z, group, size: .5 + random() * .65, band: Math.floor(random() * 4)});
+    const add = (x, y, z, group) => points.push({x, y, z, group, size: .55 + random() * .7, band: Math.floor(random() * 4)});
     for (let i = 0; i < 3400; i++) { const [u, z] = inside(inCar, [1, 159, 32, 96], 96, 1.1); add(u, depth(), z, 0); }
     for (let i = 0; i < 3400; i++) { const [u, z] = inside((x, y) => has(dog, x, y), [4, 155, 20, 93], 93, 1); add(depth(), -u, z, 1); }
     for (let i = 0; i < 520; i++) add(normal() * 46, normal() * 46, 6 + random() * 62, 2);
-    return points;
+    // a few larger nodes per group, each joined by hairlines to its two nearest nodes
+    const nodes = [], links = [];
+    for (let g = 0; g < 3; g++) {
+      const members = points.filter(p => p.group === g);
+      const pick = Array.from({length: g === 2 ? 10 : 22}, () => members[Math.floor(random() * members.length)]);
+      pick.forEach(p => { p.node = .9 + random() * 1.6; nodes.push(p); });
+      pick.forEach(p => {
+        const near = pick.filter(q => q !== p)
+          .sort((a, b) => dist2(p, a) - dist2(p, b)).slice(0, 2);
+        near.forEach(q => { if (!links.some(([a, b]) => a === q && b === p)) links.push([p, q]); });
+      });
+    }
+    return {points, nodes, links};
   }
+  const dist2 = (p, q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2;
 
   // Shadows are rasterised: count the points falling in each cell of the wall, blur lightly, and map density to
   // opacity with a soft threshold. A misaligned light spreads each group thin (a pale smear); an aligned one
@@ -120,30 +129,21 @@
       const canvas = document.createElement("canvas");
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", "A cloud of grey points that looks random sits in the corner of a room. A copper light sweeps toward one wall until the cloud's shadow there becomes a vehicle, and the points that formed it turn copper. A teal light then does the same on the other wall, revealing a dog. Drag or use the arrow keys to turn the scene; Space pauses.");
-      const bar = document.createElement("div");
-      bar.className = "projection-bar";
-      const step = document.createElement("p");
-      step.className = "projection-step";
-      step.setAttribute("aria-hidden", "true");
-      const replay = document.createElement("button");
-      replay.type = "button";
-      replay.textContent = "Replay";
-      bar.append(step, replay);
-      this.append(canvas, bar);
+      canvas.setAttribute("aria-label", "A cloud of grey points that looks random sits in the corner of a room. A copper light sweeps toward one wall until the cloud's shadow there becomes a vehicle, and the points that formed it turn copper. A teal light then does the same on the other wall, revealing a dog. The scene loops. Drag or use the arrow keys to turn it; Space pauses.");
+      this.append(canvas);
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const points = makeCloud();
+      const {points, nodes, links} = makeCloud();
       const groups = [0, 1, 2].map(g => [0, 1, 2, 3].map(b => points.filter(p => p.group === g && p.band === b)));
       const us = new Float32Array(points.length), zs = Float32Array.from(points, p => p.z);
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-      let time = reduced.matches ? END : 0, paused = false;
+      let time = reduced.matches ? END : 0, clock = 0, paused = false;
       let yaw = Math.PI / 4, pitch = .3, userYaw = 0, userPitch = 0, targetYaw = 0, targetPitch = 0;
-      let drag = null, frame = 0, last = null, visible = false, stepIndex = -1;
+      let drag = null, frame = 0, last = null, visible = false;
 
       function view() {
-        const a = yaw + userYaw + .07 * Math.sin(time * .32), e = clamp(pitch + userPitch, .12, .55);
+        const a = yaw + userYaw + .16 * Math.sin(clock * .21), e = clamp(pitch + userPitch, .12, .55);
         const v = [Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), -Math.sin(e)];
         const n = Math.hypot(v[0], v[1]);
         const r = [v[1] / n, -v[0] / n, 0];
@@ -154,8 +154,8 @@
       // Light k travels along d = (sin φ, cos φ, 0) toward the wall y = WALL (k = 0, vehicle) or, with x and y
       // swapped, toward x = WALL (k = 1, dog). Its shadow coordinate on the wall is across + (WALL - along)·tan φ.
       const lights = [
-        {color: amber, deep: deepAmber, on: [1.9, 2.7], sweep: [2.7, 6.0], tint: [5.6, 6.9], label: "vehicle expert"},
-        {color: teal, deep: deepTeal, on: [6.8, 7.6], sweep: [7.6, 10.9], tint: [10.5, 11.8], label: "dog expert"},
+        {color: amber, deep: deepAmber, on: [1.9, 2.7], sweep: [2.7, 6.0], tint: [5.6, 6.9]},
+        {color: teal, deep: deepTeal, on: [6.8, 7.6], sweep: [7.6, 10.9], tint: [10.5, 11.8]},
       ];
       const coords = (k, p) => k === 0 ? [p.x, p.y] : [-p.y, p.x];         // [across, along] for light k
       const toWorld = (k, across, along, z) => k === 0 ? [across, along, z] : [along, -across, z];
@@ -191,28 +191,26 @@
           if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = .5 / scale * devicePixelRatio; ctx.stroke(); }
         };
 
-        // room: floor and two back walls
+        // room: two faint back walls and a floor, no outlines
+        const out = 1 - ease(time, ...FADE);
         ctx.globalAlpha = 1;
-        poly([[FRONT, FRONT, 0], [WALL, FRONT, 0], [WALL, WALL, 0], [FRONT, WALL, 0]].map(c => P(...c)), wash, line);
+        poly([[FRONT, FRONT, 0], [WALL, FRONT, 0], [WALL, WALL, 0], [FRONT, WALL, 0]].map(c => P(...c)), wash, null);
         const wallFrames = [
           [[FRONT, WALL, 0], [WALL, WALL, 0], [WALL, WALL, HEIGHT], [FRONT, WALL, HEIGHT]],
           [[WALL, WALL, 0], [WALL, FRONT, 0], [WALL, FRONT, HEIGHT], [WALL, WALL, HEIGHT]],
         ];
-        wallFrames.forEach(f => poly(f.map(c => P(...c)), "#fbfaf9", line));
-        ctx.globalAlpha = .45;
+        wallFrames.forEach(f => poly(f.map(c => P(...c)), "#f4f2ef", null));
+        ctx.globalAlpha = .7;
         ctx.strokeStyle = line;
-        ctx.lineWidth = .35 / scale * devicePixelRatio;
+        ctx.lineWidth = .4 / scale * devicePixelRatio;
         ctx.beginPath();
-        for (let s = FRONT + 26; s < WALL; s += 26) {
-          let a = P(s, FRONT, 0), b = P(s, WALL, 0); ctx.moveTo(...a); ctx.lineTo(...b);
-          a = P(FRONT, s, 0); b = P(WALL, s, 0); ctx.moveTo(...a); ctx.lineTo(...b);
-        }
+        for (const c of [[WALL, WALL], [FRONT, WALL], [WALL, FRONT]]) { ctx.moveTo(...P(c[0], c[1], 0)); ctx.lineTo(...P(c[0], c[1], HEIGHT)); }
         ctx.stroke();
         ctx.globalAlpha = 1;
 
         // shadows and beams
         lights.forEach((L, k) => {
-          const power = ease(time, ...L.on);
+          const power = ease(time, ...L.on) * out;
           if (!power) return;
           const phi = START_ANGLE * (1 - ease(time, ...L.sweep));
           const tan = Math.tan(phi), dir = [Math.sin(phi), Math.cos(phi)];
@@ -239,15 +237,6 @@
           ctx.globalAlpha = power;
           ctx.drawImage(L.raster.canvas, L.range[0], -HEIGHT, L.raster.cols * CELL, L.raster.rows * CELL);
           ctx.restore();
-          const settled = ease(time, L.tint[0], L.tint[1]);
-          if (settled) {
-            ctx.globalAlpha = settled;
-            ctx.transform(1, 0, 0, -1, 0, 0);
-            ctx.fillStyle = L.deep;
-            ctx.font = "italic 11px Pagella, Palatino, Georgia, serif";
-            ctx.textAlign = "center";
-            ctx.fillText(L.label, 0, -HEIGHT + 12);
-          }
           ctx.restore();
 
           // the beam: a soft wedge in the horizontal plane through the lamp, widening toward the wall
@@ -266,21 +255,37 @@
           L.power = power;
         });
 
-        // the cloud
+        // the cloud: fine dots, a sparse web of hairlines, and a few larger translucent nodes
+        const tintOf = g => lights[g] ? ease(time, ...lights[g].tint) * out : 0;
+        const colorOf = g => lights[g] ? mixColor(ink, lights[g].color, tintOf(g)) : ink;
+        ctx.lineWidth = .45 / scale * devicePixelRatio;
+        ctx.beginPath();
+        for (const [p, q] of links) { ctx.moveTo(...P(p.x, p.y, p.z)); ctx.lineTo(...P(q.x, q.y, q.z)); }
+        ctx.strokeStyle = "#9b948f";
+        ctx.globalAlpha = .35;
+        ctx.stroke();
         groups.forEach((bands, g) => {
-          const L = lights[g];
-          const tint = L ? ease(time, ...L.tint) : 0;
-          ctx.fillStyle = L ? mixColor(ink, L.color, tint) : ink;
+          const L = lights[g], tint = tintOf(g);
+          ctx.fillStyle = colorOf(g);
           bands.forEach((group, band) => {
             ctx.beginPath();
             for (const p of group) {
-              const [sx, sy] = P(p.x, p.y, p.z);
-              ctx.rect(sx - p.size / 2, sy - p.size / 2, p.size, p.size);
+              const [sx, sy] = P(p.x, p.y, p.z), r = p.size * .55;
+              ctx.moveTo(sx + r, sy);
+              ctx.arc(sx, sy, r, 0, TAU);
             }
-            ctx.globalAlpha = (.26 + .13 * band) * (L ? mix(1, 1.35, tint) : mix(1, .75, ease(time, 11, 12.5)));
+            ctx.globalAlpha = (.24 + .12 * band) * (L ? mix(1, 1.35, tint) : mix(1, .75, ease(time, 11, 12.5) * out));
             ctx.fill();
           });
         });
+        for (const p of nodes) {
+          const [sx, sy] = P(p.x, p.y, p.z), color = colorOf(p.group), tint = tintOf(p.group);
+          ctx.fillStyle = color;
+          ctx.globalAlpha = .1 + .12 * tint;
+          ctx.beginPath(); ctx.arc(sx, sy, p.node * 2.6, 0, TAU); ctx.fill();
+          ctx.globalAlpha = .75;
+          ctx.beginPath(); ctx.arc(sx, sy, p.node * .7, 0, TAU); ctx.fill();
+        }
 
         // lamps
         lights.forEach(L => {
@@ -293,25 +298,8 @@
           ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
         });
         ctx.globalAlpha = 1;
-
-        const index = STEPS.reduce((acc, [t], i) => time >= t ? i : acc, 0);
-        if (index !== stepIndex) { stepIndex = index; step.textContent = STEPS[index][1]; }
       }
 
-      function convexHull(pts) {
-        const s = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-        const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-        const half = list => {
-          const out = [];
-          for (const p of list) {
-            while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
-            out.push(p);
-          }
-          return out;
-        };
-        const lower = half(s), upper = half(s.reverse());
-        return lower.slice(0, -1).concat(upper.slice(0, -1));
-      }
 
       function schedule() {
         if (!frame && visible && !document.hidden) frame = requestAnimationFrame(tick);
@@ -321,7 +309,7 @@
         if (!visible || document.hidden) { last = null; return; }
         const dt = last === null ? 0 : Math.min((now - last) / 1000, .1);
         last = now;
-        if (!paused && !reduced.matches) time += dt;
+        if (!paused && !reduced.matches) { time = (time + dt) % LOOP; clock += dt; }
         const follow = reduced.matches ? 1 : -Math.expm1(-dt * 14);
         userYaw = mix(userYaw, targetYaw, follow);
         userPitch = mix(userPitch, targetPitch, follow);
@@ -342,7 +330,6 @@
         targetPitch = clamp(targetPitch + vertical, -.16, .22);
         schedule();
       }
-      replay.onclick = () => { time = 0; paused = false; last = null; schedule(); };
       canvas.onpointerdown = event => {
         if (!event.isPrimary || event.button !== 0) return;
         drag = {x: event.clientX, y: event.clientY};

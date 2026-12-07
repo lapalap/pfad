@@ -117,7 +117,7 @@ function renderContents(meta) {
   const sections = [...article.querySelectorAll(":scope > section"), document.getElementById("citation")];
   const targets = [document.getElementById("paper"), ...sections];
   const links = [titleLink];
-  const desktop = window.matchMedia("(min-width: 1024px)");
+  const desktop = window.matchMedia("(min-width: 1280px)");
   const nav = titleLink.closest(".contents-nav");
   const marker = document.createElement("span");
   marker.className = "contents-marker";
@@ -186,24 +186,7 @@ function renderContents(meta) {
     });
     requestUpdate();
   };
-  function sizeOutline() {
-    disclosure.open = desktop.matches;
-    requestUpdate();
-  }
-  sizeOutline();
-  desktop.addEventListener("change", sizeOutline);
-  nav.addEventListener("click", event => {
-    if (!desktop.matches && event.target.closest("a")) disclosure.open = false;
-  });
-  document.addEventListener("pointerdown", event => {
-    if (!desktop.matches && !contents.contains(event.target)) disclosure.open = false;
-  });
-  contents.addEventListener("keydown", event => {
-    if (!desktop.matches && event.key === "Escape") {
-      disclosure.open = false;
-      disclosure.querySelector("summary").focus();
-    }
-  });
+  disclosure.open = true;
   updateWeights();
   if ("ResizeObserver" in window) {
     const resizeObserver = new ResizeObserver(updateWeights);

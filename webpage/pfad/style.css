@@ -41,14 +41,14 @@ main{padding:var(--paper-top) 0 88px}
 .resource-links .unavailable{color:var(--muted);white-space:nowrap}
 .resource-links .unavailable small{font-size:.76rem}
 
-/* Full contents rail on desktop; the narrow layout uses a left-edge disclosure. */
+/* Keep the reading outline on wide screens, with no Contents control on mobile. */
 .contents{display:none;font: .9rem/1.35 Pagella,Palatino,Georgia,serif}
 .contents a{background:none}
 .contents-list{list-style:none;margin:0;padding:0}
 .contents-list a{display:block;color:var(--muted)}
 .contents-list a:hover{color:var(--ink);text-decoration:none}
-@media(min-width:1024px){
-  .contents{display:block;position:fixed;top:38px;bottom:38px;left:0;width:clamp(130px,calc((100vw - var(--width))/2 - 32px),230px);margin:0}
+@media(min-width:1280px){
+  .contents{display:block;position:fixed;top:38px;bottom:38px;left:max(24px,calc((100vw - 1600px)/2));width:clamp(170px,calc((100vw - 740px)/2 - 72px),230px);margin:0}
   .contents details{height:100%}
   .contents summary{display:none}
   .contents-nav{position:relative;display:flex;flex-direction:column;height:calc(100dvh - 76px);padding:0}
@@ -60,6 +60,11 @@ main{padding:var(--paper-top) 0 88px}
   .contents-list li{flex:var(--section-weight,1) 1 0;min-height:40px}
   .contents-list a{height:100%;border-left:1px solid var(--line);padding:4px 0 4px 12px}
   .contents-list a[aria-current]{color:var(--accent)}
+}
+/* Match LessWrong: leave the reading rail visible, reveal its labels on approach. */
+@media(min-width:1280px) and (hover:hover) and (pointer:fine){
+  .contents-label{opacity:0;transition:opacity .25s ease}
+  .contents:hover .contents-label,.contents:focus-within .contents-label{opacity:1}
 }
 #paper-content,article section,.citation-panel{scroll-margin-top:24px}
 #paper-content{padding-top:1.4rem}
