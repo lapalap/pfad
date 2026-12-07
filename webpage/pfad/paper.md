@@ -26,7 +26,12 @@
 
 <figure id="projection">
   <pfad-projection></pfad-projection>
+  <figcaption><strong>Figure 1.</strong> An illustration. Each point is an image placed by its embedding, and together they look unstructured. Lit from the right direction, one group of images casts a recognizable shadow and takes the light’s colour, the way each PFAD expert picks out one pattern. Grey points fit neither. In PFAD the space has hundreds of dimensions, and each expert is an affine estimate of the activation rather than a shadow. Drag to turn the scene.</figcaption>
 </figure>
+
+## Abstract
+
+The images that most strongly activate a neuron are the usual starting point for describing what it detects. They can hide responses that recur lower in the activation distribution. PFAD fits a neuron's activation across the full sample as a mixture of affine experts over the embeddings of a reference image encoder. Each image is assigned to one expert, mainly by how well that expert reconstructs its measured activation, and experts are added until the reconstruction of held-out activations reaches a target. Exemplar images describe each expert. When the encoder shares a space with text, so do nearby vocabulary terms. An effective decomposition rank (EDR) summarizes how many distinct patterns the experts capture. On synthetic neurons whose hidden component never reaches the strongest activations, PFAD recovers that component more often than clusterings of the top examples. On real neurons, its expert exemplars look more alike to a second encoder on most measures, and its best labels match the best CoSy scores in four of five settings.
 
 ## What the strongest images leave out {#examples}
 
@@ -49,7 +54,19 @@ For each image, we record the neuron’s activation and a vector from a separate
 \hat{y}_k(x) = w_k^\top \var{embedding}{z(x)} + b_k
 :::
 
-We begin by fitting one expert to all training images. When we fit several, each image goes to a single expert. The assignment depends on the error in reconstructing its measured activation, its alignment with the experts’ visual prototypes, and how often the experts have been used. We refit each expert on its assigned images by ridge regression and repeat. We try increasing numbers of experts until the fit reaches a target reconstruction score on held-out data or improvements stall.
+The fit proceeds in a few steps.
+
+1. Fit one expert to all training images.
+2. Add an expert. Assign each image to a single expert, based on the error in reconstructing its measured activation, its alignment with the experts’ visual prototypes, and how often the experts have been used.
+3. Refit each expert on its assigned images by ridge regression, and repeat the assignment and refit until they settle.
+4. Stop when the reconstruction score on held-out data reaches a target, or when adding experts no longer improves it. Otherwise return to step 2.
+
+Because the assignment uses each image’s measured activation, two images with similar embeddings can go to different experts when the neuron responds to them differently. Figure 3 shows the two experts of the neuron above in the plane of their directions.
+
+<figure class="neuron-figure" id="directions">
+  <pfad-plane data-src="./data/inceptionv1_417"></pfad-plane>
+  <figcaption><strong>Figure 3.</strong> The two experts from Figure 2 in SigLIP2 space. Each point is an image with nonzero activation (a random 7,000 plus the 200 strongest), projected exactly onto the plane spanned by the two expert directions. The average inactive image sits at the origin. Arrows mark the directions, which are 50° apart. Dashed lines join points that an expert predicts at 2, 4, or 6σ, in standard deviations of the activation. Colour shows the assigned expert, and paler points were assigned less decisively. The groups overlap in this plane; routing separates them mainly by how well each expert reconstructs the measured activation. Hover to see a sample of the images, or raise the threshold to keep only stronger activations.</figcaption>
+</figure>
 
 Only then do we look for words. We average the embeddings of the images with the highest fitted responses within each expert. When image and text embeddings share a space, we can retrieve vocabulary terms near that average. For the neuron in Figure 2, the closest terms are “Bernese mountain dog” and “minivan.” An image-only encoder still gives us the exemplars.
 
@@ -57,7 +74,19 @@ Only then do we look for words. We average the embeddings of the images with the
 
 Four fitted experts might devote most of their capacity to similar images. Another possibility is that one expert accounts for very few observations. The *effective decomposition rank* (EDR) weights each expert by its share of assigned images and accounts for similarities among their representative embeddings.
 
-Two equally common experts with orthogonal representatives have an EDR of two. If the representatives point in the same direction, their EDR is one. The dog and vehicle experts in Figure 2 have an EDR of 1.58. In a ResNet18 neuron, we found four experts and an EDR of 1.88. Three had exemplars showing water towers, chickadees, and bicycles, respectively. The fourth covered mostly weaker activations and had no clear text label.
+:::equation edr Effective decomposition rank, from the normalized eigenvalues λ of the usage-weighted similarity matrix S
+\begin{gathered}
+\mathrm{EDR} = \exp\Big(-\sum_j \lambda_j \log \lambda_j\Big), \\
+S_{kl} = \sqrt{\var{usage}{\pi_k}\,\pi_l}\;\var{representative}{e_k^\top} e_l
+\end{gathered}
+:::
+
+Two equally common experts with orthogonal representatives have an EDR of two. If the representatives point in the same direction, their EDR is one. The dog and vehicle experts in Figure 2 have an EDR of 1.58. In a ResNet18 neuron, we found four experts and an EDR of 1.88. Three had exemplars showing water towers, chickadees, and bicycles, respectively. The fourth covered mostly weaker activations and had no clear text label. Figure 4 shows where they sit.
+
+<figure class="neuron-figure" id="resnet-experts">
+  <pfad-umap3d data-src="./data/resnet18_203" data-names="Water towers;Chickadees;Bicycles;Fourth expert"></pfad-umap3d>
+  <figcaption><strong>Figure 4.</strong> The four experts of ResNet18 neuron <code>avgpool:203</code>. The floor is a UMAP map of SigLIP2 embeddings, with 9,000 of the 50,000 images in grey. Images with activation above 1.5σ rise to their activation and take their expert’s colour (a random 7,000 of about 12,000, plus the 300 strongest). Drag to turn the view, and choose an expert to show it alone. Below are the five highest activations and, for each expert, ten assigned images ordered by activation: five with high fitted responses and five lower down. Lower in the distribution, the water-tower expert takes in other objects and the chickadee expert other birds.</figcaption>
+</figure>
 
 ## Can we recover a known component? {#findings}
 
@@ -86,4 +115,12 @@ A single affine expert can represent a sum of several linear concepts. Conversel
 
 :::variable embedding Reference embedding
 The vector supplied by the reference image encoder. Its coordinates are fixed while each expert fits its own weights and offset.
+:::
+
+:::variable usage Expert usage
+The share of assigned images that go to expert *k*. The shares sum to one.
+:::
+
+:::variable representative Representative embedding
+The unit-length average embedding of the images with the highest fitted responses within expert *k*.
 :::
