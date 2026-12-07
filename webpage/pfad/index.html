@@ -3,105 +3,76 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A research article on polysemantic responses in vision neurons.">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="The PFAD Not Taken. A research essay on what the strongest activations of a vision neuron can leave out.">
-  <title>The PFAD Not Taken · Feature Affine Decomposition</title>
-  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <title>The PFAD Not Taken · Research article</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preload" href="./paper.md" as="fetch" crossorigin>
   <link rel="preload" href="./fonts/texgyrepagella-regular.otf" as="font" type="font/otf" crossorigin>
-  <link rel="stylesheet" href="./style.css">
-  <script defer src="./reader.js"></script>
-  <script defer src="./projection.js"></script>
+  <link rel="preload" href="./fonts/texgyrepagella-bold.otf" as="font" type="font/otf" crossorigin>
+  <link rel="preload" href="./fonts/goudy-initialen-web.otf" as="font" type="font/otf" crossorigin>
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
+  <link rel="stylesheet" href="./style.css?v=drop-cap-font">
+  <script src="./vendor/marked.umd.js?v=17.0.5" defer></script>
+  <script src="./vendor/katex/katex.min.js?v=0.19.1" defer></script>
+  <script src="./markdown.js?v=paper-refinements-2" defer></script>
+  <script src="./reader.js?v=paper-loading" defer></script>
+  <script src="./app.js?v=drop-cap-font" defer></script>
+  <link rel="stylesheet" href="./pfad.css">
+  <script defer src="./figure.js"></script>
+  <noscript><style>.page[data-paper="loading"]{display:none}</style></noscript>
 </head>
-<body id="top">
-<a class="skip" href="#article">Skip to article</a>
-<header class="mast wrap">
-  <a class="brand" href="#top" aria-label="PFAD home"><img src="./mark.svg" alt="" width="31" height="31"> PFAD</a>
-  <span class="mast-sub">Research article</span>
-  <nav aria-label="Main navigation"><a href="#article">Article</a><a href="#findings">Results</a><a href="#citation">Cite</a><button type="button" class="theme" aria-label="Switch to light theme" title="Switch to light theme" hidden>☼</button></nav>
-</header>
-<main>
-<header class="hero wrap">
-  <div class="title-block">
-    <p class="kicker"><i></i> Mechanistic interpretability</p>
-    <h1>The PFAD<br><em>Not Taken</em></h1>
-    <p class="subtitle">Characterizing Polysemanticity via Feature Affine Decomposition</p>
-    <p class="authors">Kirill Bykov<sup>1–3</sup>, María A. Bravo<sup>1–3</sup>,<br> Laura Kopf<sup>4,5</sup>, and Zeynep Akata<sup>1–3</sup></p>
-    <a class="read" href="#article">Read the article <span aria-hidden="true">↓</span></a>
+<body>
+  <div class="page" id="top" data-paper="loading">
+    <div class="paper-loading" role="status"><span class="visually-hidden">Loading paper…</span></div>
+
+    <main aria-busy="true">
+      <header class="paper-head" id="paper">
+        <p class="eyebrow">Paper &amp; project resources</p>
+        <h1 id="paper-title">The PFAD Not Taken</h1>
+        <p class="authors" id="authors"></p>
+        <p class="affiliations" id="affiliations"></p>
+      </header>
+
+      <nav class="resource-links" aria-label="Paper resources">
+        <a id="pdf-link" hidden>Paper (PDF)</a>
+        <a id="arxiv-link" hidden>arXiv</a>
+        <span id="arxiv-pending" class="unavailable" title="The arXiv link is not yet available">arXiv <small>(pending)</small></span>
+        <a id="repository-link" href="https://github.com/lapalap/pfad">Repository</a>
+        <a href="#citation">BibTeX</a>
+        <button id="theme" type="button" hidden>Light theme</button>
+      </nav>
+
+      <aside class="contents" id="contents" hidden>
+        <details id="contents-disclosure">
+          <summary>Contents</summary>
+          <nav class="contents-nav" aria-label="Paper sections">
+            <a class="contents-title" id="contents-title" href="#paper"></a>
+            <ol class="contents-list" id="contents-list"></ol>
+          </nav>
+        </details>
+      </aside>
+
+      <article id="paper-content" aria-label="Paper text"></article>
+
+      <section class="citation-panel" id="citation" aria-labelledby="citation-title">
+        <div class="citation-heading">
+          <h2 id="citation-title">BibTeX citation</h2>
+        </div>
+        <p class="citation-note">Copy or download the citation for this paper.</p>
+        <div class="citation-toolbar"><span>BibTeX</span><div><button type="button" id="copy-bibtex" disabled>Copy</button><a id="download-bibtex" download="citation.bib">Download .bib</a></div></div>
+        <pre class="bibtex"><code id="bibtex-text"></code></pre>
+        <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <footer class="page-footer"><a href="https://github.com/lapalap/classic_preprint">Classic Preprint on GitHub</a><a href="#top">Back to top</a></footer>
   </div>
-  <figure class="optics" aria-labelledby="optics-title">
-    <div class="plate-head"><span class="fig-id">Fig. 01</span><span id="optics-title">One neuron, two projections</span></div>
-    <div class="scene"><canvas id="projection" role="img" aria-label="A scalar activation trace resolves into one sculpted solid. Two lights cast its shadows as a vehicle and a dog."></canvas><noscript><p>Two lights cast shadows of the same sculpted object. One shadow resembles a vehicle, the other a dog.</p></noscript></div>
-    <div class="transport" hidden>
-      <button id="play" aria-label="Pause animation" title="Pause animation">Ⅱ</button>
-      <div class="stages" role="group" aria-label="Figure stages">
-        <button data-stage="0">Scalar</button><button data-stage="1">Light A</button><button data-stage="2">Both lights</button>
-      </div>
-    </div>
-    <figcaption>A shadow sculpture inspired by <i>Gödel, Escher, Bach</i>. The two projections represent response patterns in InceptionV1 neuron <code>mixed4d:417</code>.</figcaption>
-  </figure>
-</header>
-<div class="body-grid wrap" id="article">
-  <aside class="outline"><nav aria-label="Article sections"><p class="kicker">Contents</p>
-    <a href="#examples">The strongest images</a><a href="#method">Fitting the response</a><a href="#rank">Effective rank</a><a href="#findings">Recovery and coherence</a><a href="#limits">What the rank measures</a><a href="#citation">Citation</a>
-  </nav></aside>
-  <article>
-    <section id="examples">
-      <p class="kicker">The observation</p>
-      <h2>What the strongest images leave out</h2>
-      <p class="opening">The five ImageNet images that most strongly activate one neuron in InceptionV1 all show emergency vehicles. Seeing this lineup, a researcher might reasonably describe the neuron as an emergency-vehicle detector. Dog images make that description harder to sustain.</p>
-      <figure class="contact">
-        <div class="plate-head"><span class="fig-id">Fig. 02</span><span>InceptionV1 <code>mixed4d:417</code></span></div>
-        <div class="sheet-row"><div><strong>Highest activations</strong><small>Across the neuron</small></div><img loading="lazy" src="./images/top.webp" width="850" height="170" alt="Five emergency vehicles, including ambulances and police vehicles."></div>
-        <div class="sheet-row"><div><strong>Dog expert</strong><small>39% of images</small></div><img loading="lazy" src="./images/dogs.webp" width="850" height="170" alt="Five dogs among the representative images assigned to the dog expert."></div>
-        <div class="sheet-row"><div><strong>Vehicle expert</strong><small>61% of images</small></div><img loading="lazy" src="./images/vehicles.webp" width="850" height="170" alt="A taxi, a truck, two vans, and an ambulance represent the vehicle expert."></div>
-        <figcaption>The first row ranks images by recorded activation. Each subsequent row shows images with high fitted responses within one expert. Percentages give each expert’s share of assigned images.</figcaption>
-      </figure>
-      <p>When a neuron responds to several apparently unrelated patterns, researchers call it <em>polysemantic</em>. In this neuron, dog images elicit a recurring response at intermediate activation levels. Our method, PFAD, identifies a group whose representative images include several dogs and whose closest text label is “Bernese mountain dog.” The other group has the label “minivan.” Looking farther down the neuron’s ranked list can surface individual dogs. The harder question is whether their activations follow a consistent pattern.</p>
-    </section>
-    <section id="method">
-      <h2>Fitting the response across images</h2>
-      <p>We record two measurements for each image. One is the activation of the neuron under study. The other is a vector from a separate image encoder. The vector supplies coordinates in which to describe the image. An affine model, which we call an <em>expert</em>, estimates the activation from a weighted sum of those coordinates plus an offset.</p>
-      <div class="equation" aria-label="Estimated standardized activation equals the dot product of expert weights and image embedding, plus an offset"><span>ŷ<sub>k</sub>(x) = w<sub>k</sub><sup>⊤</sup> z(x) + b<sub>k</sub></span><small>(1)</small></div>
-      <p>We first fit one expert to all training images. When we fit several, each image goes to one expert. The assignment depends on how closely the expert reproduces the observed activation, how well the image fits the experts’ visual prototypes, and how frequently each expert has been used. We refit the experts by ridge regression on their assigned images and repeat. We try increasing numbers of experts and select the smallest fit that reaches the target reconstruction score on held-out data, with an early stopping rule if improvements stall.</p>
-      <p>Only then do we look for words. We take each expert’s highest-prediction images and average their embeddings. If the image encoder shares a space with a text encoder, we retrieve nearby terms from a vocabulary. With an image-only encoder, the images themselves serve as the description.</p>
-    </section>
-    <section id="rank">
-      <h2>How many distinct patterns?</h2>
-      <p>A fit with four experts can devote three of them to very similar images. A fourth might account for only a handful of examples. Simply reporting “four” gives each equal weight. The <em>effective decomposition rank</em> (EDR) accounts for both the fraction of images assigned to each expert and the similarity of their representative image embeddings.</p>
-      <p>If two equally common experts have orthogonal representatives, their EDR is two. If their representatives point in the same direction, it is one. The dog and vehicle experts in our opening example have an EDR of 1.58. In a ResNet18 neuron, we found four experts and an EDR of 1.88. The exemplars for three of them showed water towers, chickadees, and bicycles, respectively. The fourth covered mostly weaker activations and had no clear text label.</p>
-    </section>
-    <section id="findings">
-      <p class="kicker">Experimental results</p>
-      <h2>Recovering a pattern hidden from the top 100</h2>
-      <p>Real neurons come without an answer key. To test recovery, we constructed responses from three known components. We scaled one component so it could determine the response for many images while remaining absent from the 100 strongest training examples. For targets constructed from ResNet18 class scores, this component accounted for 33.5% of held-out images. For targets based on WordNet class similarity, it accounted for 27.1%.</p>
-      <table>
-        <caption><span class="fig-id">Table 01</span> Recall of the hidden component</caption>
-        <thead><tr><th scope="col">Target</th><th scope="col">PFAD</th><th scope="col"><i>k</i>-means</th><th scope="col">Gaussian mixture</th></tr></thead>
-        <tbody><tr><th scope="row">ResNet18</th><td><strong>63.3%</strong></td><td>37.2%</td><td>39.8%</td></tr><tr><th scope="row">WordNet</th><td><strong>43.4%</strong></td><td>4.4%</td><td>4.7%</td></tr></tbody>
-      </table>
-      <p>All methods received the correct number of components. The clustering baselines learned their groups from the top 25 training images and assigned test images using their embeddings. PFAD used the full training sample and could consult each test image’s observed response when assigning it. The recall figures therefore measure how much of a known response pattern we can reconstruct under those conditions. Even on the easier ResNet18 targets, PFAD missed more than a third of the hidden component.</p>
-      <p>In a separate synthetic experiment, we varied the number of source components from one to five. EDR rose with that number at validation fidelity thresholds of 0.6 and above. On 200 real neurons, we also asked whether images grouped by experts looked more alike to a second encoder. Using InceptionV3 to evaluate fits made in SigLIP2, we found gains in embedding similarity, Mono, and Clarity. Win Rate was inconclusive, and the MS score decreased slightly.</p>
-      <p>We also tested the text labels. In the CoSy evaluation, a text-to-image model generates images from a label, and we measure whether those images activate the original neuron more strongly than natural control images. Using the best-scoring label for each neuron, PFAD came within 0.005 of the best area under the ROC curve in four of five model and dataset settings. This comparison asks whether a neuron has at least one good description. Its other labels can fare worse.</p>
-    </section>
-    <section id="limits">
-      <h2>What the rank measures</h2>
-      <p>The coordinates matter. On the same 200 neurons, mean EDR was 1.32 with SigLIP2 and 2.53 with DINOv2. Both fits reconstructed held-out responses with an <i>R</i><sup>2</sup> near 0.72. Comparing ranks across neurons therefore calls for a common dataset, reference encoder, routing rule, and model-selection procedure.</p>
-      <p>There is also a limit to what an affine fit can tell us about meaning. A single expert can represent a sum of several linear concepts. Conversely, a nonlinear response to one concept may take several experts to approximate. For the InceptionV1 neuron, the most informative result is the set of dog images itself. It gives us a specific prediction about where the emergency-vehicle description breaks down, and a set of inputs on which to investigate why.</p>
-    </section>
-    <section id="citation">
-      <p class="kicker">Paper details</p><h2>Cite this work</h2>
-      <p class="affiliations"><sup>1</sup> Technical University of Munich · <sup>2</sup> Helmholtz Munich · <sup>3</sup> Munich Center for Machine Learning · <sup>4</sup> BIFOLD · <sup>5</sup> Technical University of Berlin</p>
-      <div class="bib-tools"><span>BibTeX</span><button type="button" id="copy" hidden>Copy</button><a href="./pfad.bib" download>Download .bib ↓</a></div>
-      <pre><code id="bib">@unpublished{bykov2026pfad,
-  title  = {The {PFAD} Not Taken: Characterizing Polysemanticity via Feature Affine Decomposition},
-  author = {Bykov, Kirill and Bravo, María A. and Kopf, Laura and Akata, Zeynep},
-  year   = {2026},
-  note   = {Research manuscript}
-}</code></pre><span id="status" role="status"></span>
-    </section>
-  </article>
-</div>
-</main>
-<footer class="wrap"><a href="https://github.com/lapalap/classic_preprint">Typeset with Classic Preprint</a><a href="#top">Back to top ↑</a></footer>
+  <aside class="margin-preview" id="margin-preview" tabindex="-1" aria-label="Annotation" aria-hidden="true" inert>
+    <h2 id="preview-title"></h2>
+    <div class="preview-body" id="preview-body"></div>
+  </aside>
+  <p class="visually-hidden" id="interaction-status" role="status" aria-live="polite"></p>
+  <noscript><p class="noscript">Enable JavaScript to view the paper, or <a href="./paper.md">read the Markdown source</a>.</p></noscript>
 </body>
 </html>
