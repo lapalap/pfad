@@ -1,236 +1,255 @@
-/* A point belongs to the sculpture when it belongs to both side-view masks.
-   Orthographic projection along either light axis then recovers that outline. */
 (() => {
-  const theme = document.querySelector("#theme");
-  function setTheme(dark) {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    theme.textContent = dark ? "Light theme" : "Dark theme";
-    document.dispatchEvent(new Event("pfad-theme"));
+  const TAU = 2 * Math.PI;
+  const START_ANGLE = Math.PI / 4;
+  const ORBIT_START = 7.8;
+  const colors = { ink: "#48423d", car: "#b06032", dog: "#397982", guide: "#88817a" };
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  function fade(time, start, end) {
+    const t = clamp((time - start) / (end - start), 0, 1);
+    return t * t * (3 - 2 * t);
   }
-  let dark = true;
-  try { dark = localStorage.getItem("pfad-theme") !== "light"; } catch {}
-  setTheme(dark);
-  theme.hidden = false;
-  theme.onclick = () => {
-    const next = document.documentElement.dataset.theme !== "dark";
-    setTheme(next);
-    try { localStorage.setItem("pfad-theme", next ? "dark" : "light"); } catch {}
-  };
+  const gaussian = x => Math.exp(-.5 * x * x);
 
-  function sampleSculpture() {
-    const mask = document.createElement("canvas").getContext("2d");
-    const van = new Path2D("M7 67 L8 32 Q8 25 15 24 L96 24 Q104 24 110 30 L128 48 L147 53 Q154 56 154 66 L154 76 L143 78 A14 14 0 0 1 115 78 L53 78 A14 14 0 0 1 25 78 L10 76 Q5 75 7 67 Z M16 31 H70 V46 H16 Z M78 31 H98 Q102 31 106 36 L116 46 H78 Z");
+  // The sculpture is the intersection of two extruded side views. Both
+  // projections and all six sides of the rotating surface use these masks.
+  function makeSculpture() {
+    const car = new Path2D("M4 65 Q4 60 11 58 L31 53 L52 32 Q56 28 66 28 L91 28 Q100 28 110 37 L127 50 L149 53 Q156 54 156 61 L156 72 Q156 76 149 76 L139 76 A13 13 0 0 1 113 76 L48 76 A13 13 0 0 1 22 76 L9 76 Q3 76 4 70 Z M42 52 L58 36 Q60 34 66 34 L76 34 L76 51 Z M82 34 L91 34 Q97 34 103 40 L116 50 L82 51 Z");
     const dog = new Path2D("M5 38 Q13 39 22 48 Q34 55 42 51 Q55 46 78 47 L97 47 Q105 44 111 33 L115 27 Q117 19 123 22 L132 24 Q137 24 139 31 L152 35 Q154 39 149 42 L137 45 Q135 53 130 58 L123 64 L119 87 L121 92 L114 92 Q111 91 111 86 L110 71 L105 85 L105 91 L98 91 L98 84 L101 67 Q86 72 69 68 L61 67 Q62 73 55 80 L54 91 L46 91 L46 80 L49 72 L40 77 L35 90 L27 90 L31 77 Q35 71 36 62 Q23 61 14 52 Q7 46 5 38 Z");
-    const bins = 80, levels = 48;
-    function slice(path, top) {
-      return Array.from({length: levels}, (_, h) => Array.from({length: bins}, (_, u) =>
-        mask.isPointInPath(path, (u + .5) * 160 / bins, 92 - (h + .5) * (92 - top) / levels, "evenodd")));
+    const mask = document.createElement("canvas").getContext("2d");
+    const width = 90, height = 50;
+    function slice(path, top, bottom) {
+      return Array.from({length: height}, (_, h) => Array.from({length: width}, (_, u) =>
+        mask.isPointInPath(path, (u + .5) * 160 / width, bottom - (h + .5) * (bottom - top) / height, "evenodd")));
     }
-    const a = slice(van, 24), b = slice(dog, 22);
-    const inside = (x,y,h) => a[h]?.[x] && b[h]?.[y];
+    const carRows = slice(car, 28, 89), dogRows = slice(dog, 21, 92);
+    const inside = (x, y, h) => carRows[h]?.[x] && dogRows[h]?.[y];
     let seed = 417;
     function random() {
-      seed = (1664525 * seed + 1013904223) >>> 0;
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     }
     const points = [];
-    for (let h=0; h<levels; h++) {
-      for (let x=0; x<bins; x++) {
-        for (let y=0; y<bins; y++) {
-          if (!inside(x,y,h) || (inside(x+1,y,h) && inside(x,y+1,h) && inside(x,y,h+1))) continue;
-          if (random() > .21) continue;
-          // A separate schematic 1-D histogram is paired with the surface samples for the morph.
-          const normal = Math.sqrt(-2*Math.log(1-random())) * Math.cos(2*Math.PI*random());
-          const column = Math.max(-21, Math.min(21, Math.round(normal*7)));
+    for (let h=0; h<height; h++) {
+      for (let x=0; x<width; x++) {
+        for (let y=0; y<width; y++) {
+          if (!inside(x,y,h)) continue;
+          const nx = Number(!inside(x+1,y,h)) - Number(!inside(x-1,y,h));
+          const ny = Number(!inside(x,y+1,h)) - Number(!inside(x,y-1,h));
+          const nz = Number(!inside(x,y,h+1)) - Number(!inside(x,y,h-1));
+          if ((!nx && !ny && !nz) || random() > .15) continue;
+          const sigma = clamp(Math.sqrt(-2*Math.log(1-random())) * Math.cos(TAU*random()), -3, 3);
           points.push({
-            x:(x+random()-40)*1.95, y:(y+random()-40)*1.7, z:(h+random()-20)*1.42,
-            hx:370+column*6.3+(random()-.5)*3.2,
-            hy:155-random()*94*Math.exp(-.5*(column/7)**2),
-            tone:random(), size:random()
+            x:(x+random())*160/width - 80, y:(y+random())*160/width - 80,
+            z:(h+random())*72/height - 36, nx, ny, nz,
+            hx:sigma*57, hy:42-random()*94*gaussian(sigma),
+            size:.75+random()*1.25, tone:random()
           });
         }
       }
     }
-    return points;
+    // Cache the stippled receiving screens. During rotation the same texture
+    // stays attached to its plane, including when that plane turns edge-on.
+    function screen(rows, otherRows, color) {
+      const texture = document.createElement("canvas");
+      texture.width=480; texture.height=216;
+      const ink = texture.getContext("2d");
+      ink.scale(3,3); ink.fillStyle=color;
+      rows.forEach((row,h) => {
+        if (!otherRows[h].some(Boolean)) return;
+        row.forEach((present,u) => {
+          if (!present) return;
+          const x=(u+random())*160/width, y=72-(h+random())*72/height;
+          ink.globalAlpha=.38+random()*.55;
+          ink.beginPath(); ink.arc(x,y,.4+random()*.65,0,TAU); ink.fill();
+        });
+      });
+      return texture;
+    }
+    return {points, screens:[screen(carRows,dogRows,colors.car),screen(dogRows,carRows,colors.dog)]};
   }
-
-  const modes = [
-    {name:"Activation", lights:[0,0], text:"Each image gives one number. The distribution shows how often each response occurs."},
-    {name:"Vehicle light", lights:[1,0], text:"One projection reveals vehicles, which dominate this neuron’s strongest responses."},
-    {name:"Dog light", lights:[0,1], text:"The other projection reveals dogs, which recur at intermediate activations."},
-    {name:"Both lights", lights:[1,1], text:"The two shadows come from the same object. Both groups of images activate the same neuron."}
-  ];
-  const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
-  const mix = (x,y,t) => x+(y-x)*t;
 
   class Projection extends HTMLElement {
     connectedCallback() {
       if (this.childElementCount) return;
       this.innerHTML = `
         <div class="projection-view">
-          <canvas tabindex="0" role="img" aria-label="Shadow sculpture. Drag or use the left and right arrow keys to turn the view."></canvas>
+          <canvas tabindex="0" role="img" aria-label="A bell-shaped distribution unfolds into a sculpture. Two lights project the outlines of a car and a dog. Drag or use the arrow keys to rotate."></canvas>
           <div class="projection-controls">
-            <div class="projection-modes" role="group" aria-label="Projection views"></div>
+            <span>Drag to rotate</span>
+            <button type="button" class="playback">Pause</button>
+            <button type="button" class="replay">Replay</button>
             <button type="button" class="projection-open">Explore figure ↗</button>
           </div>
-          <div class="projection-description" aria-live="polite"></div>
         </div>
         <dialog class="projection-dialog" aria-label="Explore the shadow sculpture">
           <button type="button" class="projection-close">Close ×</button>
           <h2>One neuron, two projections</h2>
-          <p>Choose a light, then drag or use the arrow keys to turn the sculpture.</p>
         </dialog>`;
       const view = this.querySelector(".projection-view"), canvas = view.querySelector("canvas");
       const ctx = canvas.getContext("2d");
-      if (!ctx) { view.textContent = "Two lights project one sculpture onto vehicle and dog silhouettes."; return; }
-      const buttons = modes.map(({name},i) => {
-        const button = document.createElement("button");
-        button.type = "button"; button.textContent = name;
-        button.onclick = () => choose(i, true);
-        view.querySelector(".projection-modes").append(button);
-        return button;
-      });
-      const description = view.querySelector(".projection-description");
-      const dialog = this.querySelector("dialog"), open = view.querySelector(".projection-open");
-      const points = sampleSculpture();
+      if (!ctx) { view.textContent = "Two lights project one sculpture onto car and dog silhouettes."; return; }
+      const {points, screens} = makeSculpture();
+      const dialog = this.querySelector("dialog"), expand = view.querySelector(".projection-open");
+      const playback = view.querySelector(".playback");
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-      let mode = 0, lights = [0,0], target = [0,0], angle = Math.PI/4;
-      let animation = 0, last = 0, elapsed = 0, intro = !reduced.matches, visible = false;
-      let cssWidth = 0, cssHeight = 0, colors;
-      function palette() {
-        const dark = document.documentElement.dataset.theme === "dark";
-        colors = dark ? {ink:"#dfd7cd", muted:"#ada4a1", wire:"#a49b92", a:"#efb47e", b:"#9fc2cc"} :
-          {ink:"#433d38", muted:"#665e59", wire:"#77716b", a:"#a15424", b:"#437282"};
-        draw();
-      }
-      function choose(index, manual) {
-        if (manual) intro = false;
-        mode = index; target = modes[index].lights;
-        buttons.forEach((button,i) => button.setAttribute("aria-pressed", i === index));
-        description.textContent = modes[index].text;
-        if (reduced.matches) lights = [...target];
-        draw(); schedule();
-      }
-      function project(x,y,z) {
-        return [370 + x*Math.cos(angle) - y*Math.sin(angle), 109 + .29*(x*Math.sin(angle) + y*Math.cos(angle)) - z];
-      }
+      let time = reduced.matches ? ORBIT_START : 0, paused = reduced.matches;
+      let angle = START_ANGLE, tilt = .36, orbitHold = 0, drag = null;
+      let visible = false, frame = 0, last = null, cssWidth = 0;
+
       function draw() {
-        if (!colors || !cssWidth) return;
-        const frameWidth = cssWidth < 500 ? 520 : 740;
-        const scale = canvas.width / frameWidth;
-        ctx.setTransform(scale,0,0,scale,(canvas.width-740*scale)/2,(canvas.height-250*scale)/2);
-        ctx.clearRect(0,-150,740,550);
-        const [a,b] = lights, solid = Math.max(a,b);
-        function stroke(points,color,alpha,width=.7) {
+        if (!cssWidth) return;
+        const morph = fade(time,1.15,4.2);
+        // Light reaches the surface first, then travels on to the receiving plane.
+        const beams = [fade(time,.9,4.6), fade(time,3.2,6.9)];
+        const cosine = Math.cos(angle), sine = Math.sin(angle);
+        const frameHeight = 410*tilt + 93;
+        const scale = Math.min(canvas.width/505, canvas.height/frameHeight);
+        ctx.resetTransform(); ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2-12*scale);
+        function project(x,y,z) {
+          return [x*cosine-y*sine, tilt*(x*sine+y*cosine)-z];
+        }
+        function line(path,color,alpha,width=.55) {
           ctx.globalAlpha=alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
-          points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));ctx.stroke();
+          path.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+          ctx.stroke();
         }
-        function dot(x,y,r,color,alpha) {
-          ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+        function dot([x,y],r,color,alpha) {
+          ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
         }
-        function label(pos,text,color,alpha) {
-          ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.textAlign="center";
-          ctx.font=(cssWidth < 500 ? 15 : 12)+"px ui-monospace, Menlo, monospace";ctx.fillText(text,...pos);
+        function text([x,y],value,color,alpha) {
+          ctx.globalAlpha=alpha; ctx.fillStyle=color; ctx.textAlign="center";
+          ctx.font=(cssWidth<550 ? 13 : 9)+"px ui-monospace, Menlo, monospace";
+          ctx.fillText(value,x,y);
         }
-        if (solid>.002) {
-          // Faint rings keep the common coordinate frame visible as the view turns.
-          for (const radius of [68,104,144]) {
-            const ring = Array.from({length:73},(_,i) => project(radius*Math.cos(i*Math.PI/36),radius*Math.sin(i*Math.PI/36),-34));
-            stroke(ring,colors.wire,.22*solid);
+        if (morph < 1) {
+          const alpha=1-morph;
+          line([[-180,43],[180,43]],colors.guide,alpha);
+          const bell=Array.from({length:101},(_,i)=>{
+            const sigma=(i-50)*.06;
+            return [sigma*57,42-94*gaussian(sigma)];
+          });
+          line(bell,colors.ink,alpha*.8,.85);
+          text([0,62],"Scalar activation →",colors.ink,alpha);
+        }
+        if (morph > 0) {
+          for (const radius of [96,145]) {
+            const ring=Array.from({length:81},(_,i)=>project(radius*Math.cos(i*TAU/80),radius*Math.sin(i*TAU/80),-38));
+            line(ring,colors.guide,morph*.24);
           }
         }
-        for (let axis=0; axis<2; axis++) {
-          const amount = lights[axis];
-          if (amount<.002) continue;
-          const color = axis ? colors.b : colors.a;
-          const source = axis ? project(-232,0,9) : project(0,-232,9);
-          for (let j=0;j<7;j++) {
-            const p=points[Math.floor(points.length*(j+.5)/7)];
-            const wall=axis ? project(229,p.y,p.z) : project(p.x,229,p.z);
-            stroke([source,project(p.x,p.y,p.z),wall],color,amount*.28);
+        function light(axis) {
+          const power=beams[axis];
+          if (power<=0) return;
+          const color=axis ? colors.dog : colors.car;
+          const onPlane=(u,depth,z)=>axis ? project(depth,u,z) : project(u,depth,z);
+          const source=onPlane(0,-195,8);
+          dot(source,4.7,color,power*.22); dot(source,1.7,color,power);
+          text([source[0],source[1]-10],axis ? "Light B" : "Light A",color,power);
+          for (let i=0;i<8;i++) {
+            const p=points[Math.floor(points.length*(i+.5)/8)];
+            const center=project(p.x,p.y,p.z), wall=onPlane(axis ? p.y : p.x,208,p.z);
+            const reach=Math.min(1,power*2);
+            line([source,[mix(source[0],center[0],reach),mix(source[1],center[1],reach)]],color,.24*power);
+            if (power>.5) {
+              const travel=power*2-1;
+              line([center,[mix(center[0],wall[0],travel),mix(center[1],wall[1],travel)]],color,.27*travel);
+            }
           }
-          dot(...source,6.1,color,amount*.23); dot(...source,2.1,color,amount);
-          label([source[0],source[1]-12],axis?"Light B":"Light A",color,amount);
-          // Project the same sampled surface along each orthogonal light axis.
+        }
+        function shadow(axis) {
+          const amount=fade(beams[axis],.55,1);
+          if (!amount) return;
+          const onWall=(u,z)=>axis ? project(208,u,z) : project(u,208,z);
+          const corner=onWall(-80,36);
+          ctx.save();ctx.globalAlpha=amount;
+          ctx.transform(axis ? -sine : cosine, tilt*(axis ? cosine : sine),0,1,...corner);
+          ctx.drawImage(screens[axis],0,0,160,72);ctx.restore();
+          const label=onWall(0,-51);
+          text(label,axis ? "Dog" : "Car",axis ? colors.dog : colors.car,amount);
+        }
+        function sculpture() {
           for (const p of points) {
-            const [x,y]=axis ? project(229,p.y,p.z) : project(p.x,229,p.z);
-            dot(x,y,.72+p.size*.74,color,amount*(.31+.46*p.tone));
-          }
-          const legend=axis ? project(229,0,-60) : project(0,229,-60);
-          label(legend,axis?"Dog":"Vehicle",color,amount);
-        }
-        for (const p of points) {
-          const [sx,sy]=project(p.x,p.y,p.z);
-          const x=mix(p.hx,sx,solid), y=mix(p.hy,sy,solid);
-          const color = p.tone < a*.32 ? colors.a : p.tone > 1-b*.32 ? colors.b : colors.ink;
-          dot(x,y,.7+p.size*.62,color,.36+.44*p.tone);
-          if(p.size>.986) {
-            dot(x,y,3.8,color,.27);
-            dot(x,y,1.35,color,.92);
+            const facing=p.nx*sine+p.ny*cosine+p.nz*tilt;
+            const weight=mix(1,clamp(.15+facing, .12,1),morph);
+            const x=mix(p.hx,p.x*cosine-p.y*sine,morph);
+            const y=mix(p.hy,tilt*(p.x*sine+p.y*cosine)-p.z,morph);
+            ctx.globalAlpha=(.4+.55*p.tone)*weight;
+            ctx.fillStyle=p.tone<beams[0]*.32 ? colors.car : p.tone>1-beams[1]*.32 ? colors.dog : colors.ink;
+            ctx.fillRect(x,y,p.size,p.size);
           }
         }
-        stroke([[219,161],[521,161]],colors.wire,1-solid);
-        label([370,185],"Scalar activation →",colors.muted,1-solid);
+        light(0);light(1);
+        // Render the far screens before the sculpture and the near ones after it.
+        if (cosine<0) shadow(0);
+        if (sine<0) shadow(1);
+        sculpture();
+        if (cosine>=0) shadow(0);
+        if (sine>=0) shadow(1);
         ctx.globalAlpha=1;
       }
       function tick(now) {
-        animation=0;
-        if (!visible || document.hidden) {last=0;return;}
-        const delta=last ? Math.min((now-last)/1000,.08) : 0;
-        last=now;elapsed+=delta;
-        if (intro && mode===0 && elapsed>2.2) choose(1,false);
-        if (intro && elapsed>4.9) {intro=false;choose(3,false);}
-        lights=lights.map((value,i)=>{
-          const next=mix(value,target[i],1-Math.exp(-delta*5));
-          return Math.abs(target[i]-next)<.002 ? target[i] : next;
-        });
-        draw();
-        if (intro || lights.some((x,i)=>x!==target[i])) schedule();
-        else last=0;
+        frame=0;
+        if (paused || !visible || document.hidden) { last=null; return; }
+        if (last===null) last=now;
+        if (now-last>=1000/30) {
+          const delta=Math.min((now-last)/1000,.15);
+          last=now; time+=delta;
+          if (time>ORBIT_START && !drag && now>orbitHold) angle+=delta*.16*fade(time,ORBIT_START,ORBIT_START+1.5);
+          draw();
+        }
+        schedule();
       }
       function schedule() {
-        if (!animation && visible && !document.hidden) animation=requestAnimationFrame(tick);
+        if (!frame && visible && !paused && !document.hidden) frame=requestAnimationFrame(tick);
+      }
+      function setPaused(value) {
+        paused=value;last=null;
+        playback.textContent=paused ? "Play" : "Pause";
+        playback.setAttribute("aria-label",paused ? "Play animation" : "Pause animation");
+        schedule();
       }
       function resize() {
         const rect=canvas.getBoundingClientRect();
-        cssWidth=rect.width;cssHeight=rect.height;
+        cssWidth=rect.width;
         const dpr=Math.min(devicePixelRatio || 1,2);
-        canvas.width=Math.round(cssWidth*dpr);canvas.height=Math.round(cssHeight*dpr);
+        canvas.width=Math.round(cssWidth*dpr);canvas.height=Math.round(rect.height*dpr);
         draw();
       }
-      function turn(amount) {
-        intro=false;
-        angle=clamp(angle+amount,.42,1.13);
+      function turn(yaw,pitch) {
+        angle+=yaw;tilt=clamp(tilt+pitch,.16,.52);orbitHold=performance.now()+1400;
         draw();
       }
-      let dragX=null;
-      canvas.onpointerdown = event => {
-        if (mode===0) return;
-        dragX=event.clientX;canvas.setPointerCapture(event.pointerId);
+      canvas.onpointerdown=event=>{
+        if (!event.isPrimary || event.button!==0) return;
+        drag={x:event.clientX,y:event.clientY};
+        canvas.setPointerCapture(event.pointerId);
       };
-      canvas.onpointermove = event => {
-        if (dragX===null) return;
-        turn((event.clientX-dragX)*.004);dragX=event.clientX;
+      canvas.onpointermove=event=>{
+        if (!drag || !event.isPrimary) return;
+        turn((event.clientX-drag.x)*TAU/cssWidth,(event.clientY-drag.y)*.002);
+        drag={x:event.clientX,y:event.clientY};
       };
-      canvas.onlostpointercapture=()=>{dragX=null;};
+      canvas.onlostpointercapture=()=>{drag=null;orbitHold=performance.now()+1400;};
       canvas.onkeydown=event=>{
-        if (!["ArrowLeft","ArrowRight"].includes(event.key)) return;
-        event.preventDefault();turn(event.key==="ArrowLeft" ? -.06 : .06);
+        const step={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,-.04],ArrowDown:[0,.04]}[event.key];
+        if (step) {event.preventDefault();turn(...step);}
       };
-      open.onclick=()=>{
-        dialog.showModal();dialog.append(view);dialog.querySelector("button").focus();
-        resize();
+      playback.onclick=()=>setPaused(!paused);
+      view.querySelector(".replay").onclick=()=>{
+        time=0; angle=START_ANGLE; tilt=.36;orbitHold=0;setPaused(false);draw();
+      };
+      expand.onclick=()=>{
+        dialog.showModal();dialog.append(view);dialog.querySelector("button").focus();resize();
       };
       dialog.querySelector(".projection-close").onclick=()=>dialog.close();
-      dialog.onclose=()=>{this.prepend(view);resize();open.focus({preventScroll:true});};
+      dialog.onclose=()=>{this.prepend(view);resize();expand.focus({preventScroll:true});};
       new ResizeObserver(resize).observe(canvas);
-      new IntersectionObserver(([entry])=>{
-        visible=entry.isIntersecting;last=0;schedule();
-      }).observe(canvas);
-      document.addEventListener("visibilitychange",()=>{last=0;schedule();});
-      document.addEventListener("pfad-theme",palette);
-      reduced.addEventListener("change",()=>{if(reduced.matches) choose(intro ? 3 : mode,true);});
-      palette();resize();choose(reduced.matches ? 3 : 0,false);
+      new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;last=null;schedule();}).observe(canvas);
+      document.addEventListener("visibilitychange",()=>{last=null;schedule();});
+      reduced.addEventListener("change",()=>{if(reduced.matches){time=ORBIT_START;setPaused(true);draw();}});
+      resize();setPaused(paused);
     }
   }
   customElements.define("pfad-projection",Projection);

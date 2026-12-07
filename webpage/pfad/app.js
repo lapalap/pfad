@@ -55,11 +55,9 @@ function renderBody(markdown, keywords) {
     return id;
   };
   let currentSection = null;
-  let firstNumberedSection = null;
 
   for (const node of [...parsed.childNodes]) {
     if (node.nodeName === "H2") {
-      const isNumbered = /^\d+\s/.test(node.textContent.trim());
       const id = headingId(node, node.textContent, true);
       const title = decorateHeading(node);
       node.dataset.outlineTitle = title;
@@ -70,7 +68,6 @@ function renderBody(markdown, keywords) {
       if (/^abstract$/i.test(title)) currentSection.classList.add("abstract");
       if (/^bibliography$/i.test(title)) currentSection.classList.add("bibliography");
       if (/^notes$/i.test(title)) currentSection.classList.add("footnotes");
-      if (isNumbered && !firstNumberedSection) firstNumberedSection = currentSection;
       currentSection.append(node);
       article.append(currentSection);
     } else if (/^H[3-6]$/.test(node.nodeName)) {
@@ -82,7 +79,7 @@ function renderBody(markdown, keywords) {
     }
   }
 
-  firstNumberedSection?.querySelector("p")?.classList.add("with-initial");
+  article.querySelector("section:not(.abstract, .footnotes, .bibliography) > p")?.classList.add("with-initial");
   const abstract = article.querySelector(".abstract");
   if (abstract && keywords.length) {
     const line = document.createElement("p");
@@ -279,9 +276,9 @@ function renderPage(meta, markdown) {
   document.querySelector(".eyebrow").textContent = meta.eyebrow || "Paper & project resources";
   const title = document.getElementById("paper-title");
   title.replaceChildren(document.createTextNode(meta.title));
-  if (meta.subtitle) {
-    title.append(document.createElement("br"), document.createTextNode(meta.subtitle));
-  }
+  const subtitle = document.getElementById("paper-subtitle");
+  subtitle.textContent = meta.subtitle || "";
+  subtitle.hidden = !meta.subtitle;
   renderAuthors(meta.authors || [], meta.institutions || []);
   renderBody(markdown, meta.keywords || []);
 

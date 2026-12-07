@@ -1,70 +1,58 @@
-/* The upstream reader supplies all page geometry and typesetting. */
 @media screen {
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-    --paper: #1c1b1b;
-    --surface: #282525;
-    --field: #211f1f;
-    --ink: #e9e5e0;
-    --muted: #b3aba9;
-    --accent: #e498a1;
-    --accent-hover: #ffc0c6;
-    --accent-wash: #482e33;
-    --button-ink: #21191a;
-    --line: #524a49;
-    --shadow: 0 4px 20px #0003;
-  }
-  [data-theme="dark"] .paper-loading::before,
-  [data-theme="dark"] .paper-loading::after { background: var(--surface); }
-  [data-theme="dark"] .preview-trigger { color: var(--accent); }
-  [data-theme="dark"] .margin-preview { border-color: var(--line); }
+  :root { --width: 824px; }
 }
-#theme, .projection-controls button, .projection-close {
-  border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer;
+.paper-subtitle {
+  margin: .55rem 0 0;
+  color: #58514e;
+  font-size: clamp(1.16rem, 2vw, 1.44rem);
+  line-height: 1.34;
+  text-wrap: pretty;
 }
-#theme { padding: 0; }
-#theme:hover, .projection-open:hover { text-decoration: underline; }
-#projection { margin: 1.4rem auto 1.7rem; }
+.paper-head .authors { margin-top: 1.4rem; }
+#projection { margin: .4rem auto 1.9rem; }
+#projection figcaption { margin: .8rem auto 0; max-width: 690px; text-wrap: pretty; }
 pfad-projection { display: block; }
 .projection-view { width: 100%; margin: auto; }
 .projection-view canvas {
-  display: block; width: 100%; aspect-ratio: 740 / 250;
+  display: block; width: 100%; aspect-ratio: 2.45;
   cursor: grab; touch-action: pan-y;
 }
 .projection-view canvas:active { cursor: grabbing; }
 .projection-view canvas:focus-visible { outline: 1px solid var(--accent); }
 .projection-controls {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: .35rem 1rem; margin: .25rem auto .5rem; font-size: .79rem;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline;
+  gap: .25rem .95rem; font-size: .79rem; color: var(--muted);
 }
-.projection-modes { display: inline-flex; background: var(--surface); padding: 3px; }
-.projection-modes button { padding: .18rem .58rem; color: var(--muted); line-height: 1.5; }
-.projection-modes button[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
-.projection-open { padding: .3rem; }
-.projection-description { min-height: 1.4em; text-align: center; color: var(--muted); font-size: .8rem; }
-#projection figcaption { margin-top: .6rem; }
+.projection-controls button, .projection-close {
+  padding: .25rem 0; border: 0; background: transparent;
+  color: var(--accent); font: inherit; cursor: pointer;
+}
+.projection-controls button:hover, .projection-close:hover { text-decoration: underline; }
 .projection-dialog {
   width: 100%; max-width: none; height: 100%; max-height: none; margin: 0;
-  padding: 2rem 1rem; border: 0; color: var(--ink); background: var(--paper);
+  padding: 2.6rem 1rem 1rem; border: 0; color: var(--ink); background: var(--paper);
 }
 .projection-dialog[open] { display: grid; align-content: center; justify-items: center; }
-.projection-dialog .projection-view { width: min(1050px,100%); }
-.projection-dialog h2 { font-size: 1.15rem; text-align: center; margin: 0 0 1rem; }
-.projection-dialog .projection-close { position: absolute; right: 1rem; top: 1rem; }
+.projection-dialog .projection-view { width: min(1200px,100%); }
+.projection-dialog canvas { max-height: 70dvh; }
+.projection-dialog h2 { font-size: 1.15rem; text-align: center; margin: 0; }
+.projection-dialog .projection-close { position: absolute; right: 1rem; top: .8rem; }
 .projection-dialog .projection-open { display: none; }
 html:has(.projection-dialog[open]) { overflow: hidden; }
-.specimens { max-width: 620px; }
+.specimens { max-width: 660px; }
 .specimens > div { display: grid; grid-template-columns: 7rem 1fr; gap: .7rem; align-items: center; margin: .35rem 0; }
 .specimens span { text-align: left; font-size: .82rem; }
 .specimens img { display: block; width: 100%; height: auto; }
 .specimens figcaption { margin: .75rem auto; }
+@media (min-width: 1280px) {
+  .contents { width: clamp(155px, calc((100vw - var(--width))/2 - 60px), 230px); }
+}
 @media (max-width: 620px) {
-  .projection-view canvas { aspect-ratio: 740 / 360; }
-  .projection-controls { gap: .12rem .5rem; }
+  .projection-view canvas { aspect-ratio: 1.95; }
+  .projection-controls { gap: .1rem .75rem; }
   .projection-controls button { min-height: 36px; }
   .specimens > div { grid-template-columns: 1fr; gap: 2px; margin-bottom: .6rem; }
 }
 @media print {
   .projection-controls, .projection-dialog { display: none; }
 }
-.projection-dialog > p { text-align: center; margin: 0 0 1rem; font-size: .88rem; color: var(--muted); }
