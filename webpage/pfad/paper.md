@@ -24,72 +24,118 @@
 }
 ---
 
-<figure id="projection">
+<figure id="projection" class="nf-wide">
   <pfad-projection></pfad-projection>
-  <figcaption><strong>Figure 1.</strong> An illustration. Each point is an image placed by its embedding, and together they look unstructured. Lit from the right direction, one group of images casts a recognizable shadow and takes the light’s colour, the way each PFAD expert picks out one pattern. Grey points fit neither. In PFAD the space has hundreds of dimensions, and each expert is an affine estimate of the activation rather than a shadow. Drag to turn the scene.</figcaption>
 </figure>
 
-<p class="tldr"><strong>TL;DR</strong> The images that most strongly activate a neuron can hide what it responds to farther down. PFAD fits the neuron’s activation across all images as a mixture of affine experts over image embeddings. Each expert picks out one recurring pattern, described by exemplar images and, when the encoder has a text side, by nearby words. An effective decomposition rank counts how many distinct patterns the experts capture.</p>
+<p class="tldr"><strong>TL;DR</strong> The images that excite a neuron most show only part of what it responds to. PFAD fits the neuron’s response across all images with a few simple experts, one per pattern, and describes each expert with example images and words. A single number, the effective decomposition rank, tells you how many distinct patterns a neuron carries.</p>
 
-## What the strongest images leave out {#examples}
+The usual way to find out what a neuron in a vision model does is to show it a large set of images and look at the handful that excite it most. That is a bit like studying the ground beneath a city by looking only at its biggest earthquakes. The big ones are hard to miss, but most of the activity underground comes as small tremors that no one feels, and those tremors can trace faults the big quakes never touch. Neurons are similar. A unit whose top images are all ambulances can also respond, a little more weakly but very reliably, to dogs. The dogs never make the top ten, so you would not think to look for them. PFAD is a way to listen to the tremors too.
 
-The five ImageNet images that most strongly activate neuron `mixed4d:417` in InceptionV1 all show emergency vehicles. From this lineup, “emergency vehicle” seems a reasonable description. Yet many dog images also activate this neuron. Their responses tend to fall below those of the vehicles, so they are easy to miss at the top of the list.
+## How PFAD works {#method}
 
-<figure class="specimens">
-  <div><span>Highest activations</span><img src="./images/top.webp" width="850" height="170" loading="lazy" alt="Five emergency vehicles, including ambulances and police vehicles."></div>
-  <div><span>Dog expert</span><img src="./images/dogs.webp" width="850" height="170" loading="lazy" alt="Five dogs among the representative images assigned to the dog expert."></div>
-  <div><span>Vehicle expert</span><img src="./images/vehicles.webp" width="850" height="170" loading="lazy" alt="A taxi, a truck, two vans, and an ambulance represent the vehicle expert."></div>
-  <figcaption><strong>Figure 2.</strong> The top row shows the five largest measured activations. The other rows show images ranked by fitted response within each of two experts. The dog expert accounts for 39% of the assigned images and the vehicle expert for 61%.</figcaption>
-</figure>
+For every image $x$, PFAD uses two things we already have: the neuron’s activation $\var{activation}{y(x)}$ and an embedding $\var{embedding}{z(x)}$ of the image from a separate encoder such as SigLIP2. The embedding gives us coordinates in which to describe images. PFAD approximates the neuron with a few *experts*, each a linear function of the embedding, and every image uses the expert that reconstructs its activation best:
 
-Looking farther down the ranked list might turn up individual dogs. We want to know whether the neuron responds to them in a consistent way. We call a neuron <em>polysemantic</em> when it responds to several apparently unrelated patterns. PFAD looks for those patterns by fitting the neuron’s response across the full sample, including images far below the peak.
-
-## Fitting the response across images {#method}
-
-For each image, we record the neuron’s activation and a vector from a separate image encoder. The vector supplies coordinates in which to describe the image. An *expert* estimates the standardized activation from a weighted sum of those coordinates plus an offset.
-
-:::equation readout An affine estimate of the response to image x
-\hat{y}_k(x) = w_k^\top \var{embedding}{z(x)} + b_k
+:::equation approx How PFAD approximates the neuron
+\begin{gathered}
+\var{activation}{y(x)} \approx \var{direction}{w}_{k^\star(x)}^\top \var{embedding}{z(x)} + \var{offset}{b}_{k^\star(x)} \\[4pt]
+\var{assignment}{k^\star(x)} = \arg\min_k \big(\var{activation}{y(x)} - \var{direction}{w}_k^\top \var{embedding}{z(x)} - \var{offset}{b}_k\big)^2
+\end{gathered}
 :::
 
-The fit proceeds in a few steps.
+Fitting alternates two steps, much as in k-means: assign every image to an expert, then refit each expert by ridge regression on its own images. The assignment also gives a small bonus to experts whose top images look like $x$, which keeps each expert visually coherent. PFAD starts with one expert and adds more until the $R^2$ on held-out images reaches a target $\var{tau}{\tau}$.
 
-1. Fit one expert to all training images.
-2. Add an expert. Assign each image to a single expert, based on the error in reconstructing its measured activation, its alignment with the experts’ visual prototypes, and how often the experts have been used.
-3. Refit each expert on its assigned images by ridge regression, and repeat the assignment and refit until they settle.
-4. Stop when the reconstruction score on held-out data reaches a target, or when adding experts no longer improves it. Otherwise return to step 2.
-
-Figure 3 runs these steps on a synthetic neuron. Its inputs belong to three hidden concepts, and the neuron responds to each along its own direction in a 16-dimensional embedding. The concepts overlap in that space, so the fit cannot separate them by position alone.
+There is one twist. The assignment looks at the activation, not just at the embedding, so two images that look alike can go to different experts if the neuron treats them differently. That is what lets PFAD separate patterns that overlap in embedding space. Figure 1 runs the whole procedure on a synthetic neuron that responds to three hidden concepts.
 
 <figure class="neuron-figure" id="method-demo">
   <pfad-method data-src="./data/synthetic"></pfad-method>
-  <figcaption><strong>Figure 3.</strong> PFAD on a synthetic neuron with three hidden concepts, shown here as 1,100 of its 6,000 inputs. Left: the inputs in the plane spanned by two of the concepts’ response directions, coloured by the expert they are assigned to; arrows show where each expert’s estimate grows. Right: each input’s measured activation against the estimate of its assigned expert. One expert fits poorly. A second separates the strongest concept. Only with three experts does the held-out R² pass the target τ = 0.9, and each expert then covers one concept. Choose a number of experts, or hover over a point to see every expert’s estimate for it.</figcaption>
+  <figcaption><strong>Figure 1.</strong> PFAD on a synthetic neuron with three hidden concepts. Hover over a point to see every expert’s estimate for it.</figcaption>
 </figure>
 
-Because the assignment uses each image’s measured activation, two images with similar embeddings can go to different experts when the neuron responds to them differently. Figure 4 returns to the real neuron from Figure 2 and shows its two experts in the plane of their directions.
+Once the experts are fit, we name them. We average the embeddings of each expert’s top images and, when the encoder also embeds text, look up the nearest words in a large vocabulary. With an image-only encoder, the example images do the talking.
 
-<figure class="neuron-figure" id="directions">
+## The ambulance neuron that likes dogs {#example-dogs}
+
+Neuron 417 in layer `mixed4d` of InceptionV1 looks like an emergency-vehicle detector. Its five strongest ImageNet images all show emergency vehicles. When we fit PFAD on all 1.28 million training images, it splits the neuron into two experts. One covers vehicles. The other, which takes 39% of the images, covers dogs. Together they explain 87% of the variance on held-out images. The words closest to the two experts are “minivan” and “Bernese mountain dog.”
+
+In SigLIP2 space the two expert directions are 50° apart. Figure 2 places the images in the plane they span, next to the activation distributions of the neuron and its experts. The two groups overlap a lot in this plane, and the activation is what keeps them apart. The distributions show why nobody spots the dogs: the dog expert’s activations fade out around 5σ, while the top images all sit near 9σ.
+
+<figure class="neuron-figure nf-wide" id="directions">
   <pfad-plane data-src="./data/inceptionv1_417"></pfad-plane>
-  <figcaption><strong>Figure 4.</strong> The two experts from Figure 2 in SigLIP2 space. Each point is an image with nonzero activation (a random 7,000 plus the 200 strongest), projected exactly onto the plane spanned by the two expert directions. The average inactive image sits at the origin. Arrows mark the directions, which are 50° apart. Dashed lines join points that an expert predicts at 2, 4, or 6σ, in standard deviations of the activation. Colour shows the assigned expert, and paler points were assigned less decisively. Example images of each expert are linked to their points and labelled with their activation. The groups overlap in this plane; routing separates them mainly by how well each expert reconstructs the measured activation. Raise the threshold to keep only stronger activations, or choose an expert to show it alone.</figcaption>
+  <figcaption><strong>Figure 2.</strong> Neuron <code>mixed4d:417</code>. Left: images in the plane of its two expert directions. Right: top images and expert examples over their activation distributions (dashed: all images). Click an expert to show it alone.</figcaption>
 </figure>
 
-Only then do we look for words. We average the embeddings of the images with the highest fitted responses within each expert. When image and text embeddings share a space, we can retrieve vocabulary terms near that average. For the neuron in Figures 2 and 4, the closest terms are “Bernese mountain dog” and “minivan.” An image-only encoder still gives us the exemplars.
+## How many patterns? {#edr}
 
-## How many experts? {#experts}
+Counting experts is not the same as counting patterns. Two experts can cover nearly the same images, and an expert that takes 1% of the images should not count as much as one that takes half. The *effective decomposition rank* (EDR) accounts for both. It weights each expert by its share of the images and compares experts through their representative embeddings:
 
-How many experts a neuron needs is part of what PFAD reports. Figure 5 shows InceptionV1 neuron `mixed4e:55`, which responds to cars as well as to foxes, cats, and small dogs, fitted with one to ten experts on all 1.28 million ImageNet training images. With one expert, a single affine estimate covers every image, and the R² on the ImageNet validation images is 0.50. Each image is assigned to the expert that best reconstructs its activation, with a prototype term (weight 50) that favours experts whose prototype the image resembles and, during fitting, a bonus for experts that receive fewer than 5% of the images. The second slider sets the strength of this bonus, from 0.05 to 5. The bonus acts only while the experts are fitted, so it changes which images each expert is fitted to, but no strength keeps every expert above 5% of the images. At the default strength of 0.25, the R² reaches 0.76 with four experts and 0.91 with ten, but some experts mix patterns, such as cats with classic cars.
+:::equation edr Effective decomposition rank
+\begin{gathered}
+\var{similarity}{S}_{kl} = \sqrt{\var{usage}{\pi_k}\,\var{usage}{\pi_l}}\;\var{representative}{e_k}^\top \var{representative}{e_l} \\[4pt]
+\mathrm{EDR} = \exp\Big(-\sum_j \var{eigen}{\lambda_j} \log \var{eigen}{\lambda_j}\Big)
+\end{gathered}
+:::
+
+EDR is 1 for a neuron with a single pattern and $K$ for $K$ equally common, unrelated patterns. That makes it a simple measure of how monosemantic a neuron is: the closer to 1, the more the neuron sticks to one thing. The dog and vehicle experts above have an EDR of 1.58. Figure 3 lets you try other pairs.
+
+<figure class="neuron-figure" id="edr-demo">
+  <pfad-edr></pfad-edr>
+  <figcaption><strong>Figure 3.</strong> EDR for two experts. Drag the copper arrow or use the sliders. The last preset is the ambulance neuron.</figcaption>
+</figure>
+
+## A neuron with many faces {#example-faces}
+
+Some neurons need more than two experts. Neuron 55 in layer `mixed4e` of InceptionV1 responds to old cars, arctic foxes, kittens, red pandas, and a few more things. Figure 4 shows PFAD fits of this neuron with one to ten experts. One expert explains half of the variance on held-out images (R² = 0.50). Seven explain 88%. Their EDR is only 2.18, though. Two experts share the cars and five share the furry animals, so the neuron carries roughly two broad patterns, each split into finer ones.
+
+The second slider controls how hard PFAD works during fitting to keep rarely used experts alive. Play with both sliders, and click an expert’s name to see where its images sit.
 
 <figure class="neuron-figure nf-wide" id="experts-fig">
-  <pfad-umap3d data-src="./data/inceptionv1_55_inter50_balance" data-k="4"></pfad-umap3d>
-  <figcaption><strong>Figure 5.</strong> PFAD fits of InceptionV1 neuron <code>mixed4e:55</code> with one to ten experts (prototype weight 50; usage-balancing strength 0.05 to 5, default 0.25), fitted on 1.28 million ImageNet training images and scored on the 50,000 validation images. Each expert card gives the expert’s name from a vision-language model (Qwen3-VL-8B) shown its nine images with the highest fitted response, its share of the training images, the three vocabulary terms closest to the average SigLIP2 embedding of its 25 images with the highest fitted response, and its five images with the highest fitted response. The floor is a UMAP map of SigLIP2 embeddings for about 51,000 training images, 9,000 of them shown in grey. Images more than 0.5 standard deviations above the mean activation rise to their activation and take their expert’s colour; paler points were assigned less decisively. An expert keeps its colour as others are added, and experts that share most of their images keep the same colour across balancing strengths. Under the view are the five highest activations. Move the sliders to change the number of experts and the balancing strength, drag to turn the view, hover over a point to see its image, and click an expert’s name to show it alone.</figcaption>
+  <pfad-umap3d data-src="./data/inceptionv1_55_inter50_balance" data-k="7" data-strength="5"></pfad-umap3d>
+  <figcaption><strong>Figure 4.</strong> PFAD fits of InceptionV1 neuron <code>mixed4e:55</code>. Training images sit on a map of their embeddings, raised to their activation and colored by expert; the histogram below splits the activation distribution by expert.</figcaption>
 </figure>
 
 ## Conclusion {#conclusion}
 
-The top of a neuron’s activation distribution is a small, biased sample of what the neuron does. PFAD describes the whole distribution instead: it splits the response into affine experts, each tied to exemplar images and, where possible, to words. For the InceptionV1 neuron above, this shows that a unit described by emergency vehicles also responds consistently to dogs. The experts depend on the reference encoder and on the fitting choices, so they are best read as hypotheses about a neuron, to be checked on the images they point to. The paper adds an effective decomposition rank that summarizes how many distinct patterns the experts capture, and evaluates PFAD on synthetic and real neurons.
+The strongest images of a neuron are a small and biased sample of what it does. PFAD looks at the whole range of activations, splits the response into a few experts with example images and words, and sums up the result with EDR. The experts depend on the image encoder and on a few fitting choices, so read them as hypotheses to check against the images, not as final labels. For the details, the evaluation on synthetic and real neurons, and many more examples, read <a class="paper-link">the full paper on arXiv</a>.
 
 ## Notes
 
-:::variable embedding Reference embedding
-The vector supplied by the reference image encoder. Its coordinates are fixed while each expert fits its own weights and offset.
+:::variable activation Activation y(x)
+The neuron’s response to image x, in standard deviations over the training images.
+:::
+
+:::variable embedding Embedding z(x)
+The image in the space of a fixed encoder (SigLIP2 here).
+:::
+
+:::variable direction Expert direction w
+The direction in embedding space along which expert k’s estimate grows.
+:::
+
+:::variable offset Offset b
+Expert k’s baseline estimate.
+:::
+
+:::variable assignment Assigned expert k*(x)
+The expert whose estimate comes closest to the activation of x.
+:::
+
+:::variable tau Target fit τ
+PFAD stops adding experts once the held-out R² reaches it.
+:::
+
+:::variable similarity Similarity S
+How alike two experts are, weighted by how many images each takes.
+:::
+
+:::variable usage Usage π
+The share of images assigned to expert k.
+:::
+
+:::variable representative Representative e
+The normalized mean embedding of expert k’s top images.
+:::
+
+:::variable eigen Eigenvalues λ
+The eigenvalues of S, which sum to one.
 :::

@@ -68,6 +68,7 @@ function renderBody(markdown, keywords) {
       if (/^abstract$/i.test(title)) currentSection.classList.add("abstract");
       if (/^bibliography$/i.test(title)) currentSection.classList.add("bibliography");
       if (/^notes$/i.test(title)) currentSection.classList.add("footnotes");
+      if (/^example-/.test(id)) currentSection.classList.add("example");     // {#example-...} marks a worked example
       currentSection.append(node);
       article.append(currentSection);
     } else if (/^H[3-6]$/.test(node.nodeName)) {
@@ -79,7 +80,8 @@ function renderBody(markdown, keywords) {
     }
   }
 
-  article.querySelector("section:not(.abstract, .footnotes, .bibliography) > p")?.classList.add("with-initial");
+  // The drop cap goes on the first body paragraph, which may come before the first section heading.
+  article.querySelector(":scope > p:not(.tldr), section:not(.abstract, .footnotes, .bibliography) > p")?.classList.add("with-initial");
   const abstract = article.querySelector(".abstract");
   if (abstract && keywords.length) {
     const line = document.createElement("p");
@@ -293,6 +295,11 @@ function renderPage(meta, markdown) {
     link.href = paperUrl;
     link.hidden = false;
     document.getElementById("arxiv-pending").hidden = true;
+  }
+  // In-text links to the paper follow the arXiv link in the header; until it exists they stay inactive.
+  for (const link of article.querySelectorAll("a.paper-link")) {
+    if (paperUrl) link.href = paperUrl;
+    else link.title = "The arXiv link is not yet available";
   }
   renderCitation(meta, paperUrl);
   try {

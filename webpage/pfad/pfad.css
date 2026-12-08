@@ -1,4 +1,4 @@
-.paper-head .eyebrow { text-transform: none; }
+.paper-head .eyebrow { text-transform: none; letter-spacing: normal; font-size: .82rem; }
 .paper-subtitle {
   margin: .55rem 0 0;
   color: #58514e;
@@ -7,7 +7,7 @@
   text-wrap: pretty;
 }
 .paper-head .authors { margin-top: 1.4rem; }
-#projection { margin: .4rem auto 1.9rem; }
+#projection { margin-top: .4rem; margin-bottom: 1.9rem; }
 pfad-projection { display: block; }
 pfad-projection canvas {
   display: block; width: 100%; aspect-ratio: 2.1;
@@ -28,8 +28,22 @@ pfad-projection canvas:focus-visible { outline: 1px solid var(--accent); }
   .specimens > div { grid-template-columns: 1fr; gap: 2px; margin-bottom: .6rem; }
 }
 /* Interactive figures (neurons.js) */
-pfad-method, pfad-plane, pfad-umap3d { display: block; margin: 0 auto; text-align: left; }
-pfad-method canvas, pfad-plane canvas { display: block; width: 100%; touch-action: pan-y; }
+pfad-method, pfad-plane, pfad-umap3d, pfad-edr { display: block; margin: 0 auto; text-align: left; }
+pfad-method canvas, pfad-plane canvas, pfad-edr canvas { display: block; width: 100%; touch-action: pan-y; }
+pfad-edr .nf-pane:first-child canvas { cursor: pointer; }
+.nf-edr { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; margin: .6rem 0 0; }
+.nf-edr-result { margin: .5rem 0 0; font-size: .9rem; text-align: center; }
+pfad-edr .nf-bar, pfad-method .nf-bar { justify-content: center; }
+/* The symbols in equations show their definitions on hover; the extra row of symbol buttons stays for screen readers only. */
+.equation-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Figure 1 has no caption */
+#projection.nf-wide { --fw-max: 1000px; margin-top: .6rem; margin-bottom: 1.4rem; }
+pfad-method .nf-readout { justify-content: center; }
+figure.neuron-figure > figcaption { margin-top: 1rem; }
+/* Worked examples sit on a tinted band that spans the window */
+section.example { position: relative; margin: 2.4rem 0; padding: 1.4rem 0 .6rem; background: var(--surface); box-shadow: 0 0 0 100vmax var(--surface); clip-path: inset(0 -100vmax); }
+section.example > h2 { flex-wrap: wrap; row-gap: .15rem; }
+section.example > h2::before { content: "Example"; flex-basis: 100%; margin: 0 0 .2rem; color: var(--accent); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .nf-stage { position: relative; }
 .nf-stage canvas { display: block; width: 100%; touch-action: pan-y; }
 pfad-plane canvas { aspect-ratio: 1.3; }
@@ -62,6 +76,9 @@ pfad-method .nf-square { cursor: crosshair; }
 .nf-kslider input { width: 8rem; }
 pfad-umap3d canvas { aspect-ratio: 1.5; cursor: grab; }
 pfad-umap3d canvas:active { cursor: grabbing; }
+pfad-umap3d canvas.nf-hist { aspect-ratio: 3.4; cursor: default; }
+.nf-hist-wrap { margin: .3rem 0 0; }
+pfad-umap3d .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
 .nf-stage canvas:focus-visible { outline: 1px solid var(--accent); }
 .nf-tip { position: absolute; z-index: 2; display: flex; gap: .55rem; align-items: center; padding: .4rem .6rem .4rem .4rem; border: 1px solid var(--line); background: var(--paper); box-shadow: var(--shadow); font-size: .8rem; line-height: 1.3; pointer-events: none; white-space: nowrap; }
 .nf-tip b, .nf-tip span, .nf-tip small { display: block; }
@@ -97,7 +114,7 @@ button.nf-card-head:hover .nf-card-name, button.nf-card-head[aria-pressed="true"
 .nf-card-imgs { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 3px; margin: .3rem 0 0; }
 .nf-card-imgs figure { margin: 0; }
 .nf-card-imgs figcaption { margin: .05rem 0 0; color: var(--muted); font-size: .64rem; text-align: center; font-variant-numeric: tabular-nums; }
-@container (min-width: 860px) {
+@container (min-width: 760px) {
   .nf-layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 1.6rem; }
   .nf-side { position: relative; min-height: 22rem; }      /* as tall as the 3-D column; cards scroll inside */
   .nf-side-in { position: absolute; inset: 0; display: flex; flex-direction: column; }
@@ -106,16 +123,39 @@ button.nf-card-head:hover .nf-card-name, button.nf-card-head[aria-pressed="true"
   .nf-cards.nf-more { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent); }
 }
 /* Wide figures leave the text column; with the contents in the left margin (>= 1280px) they grow to the right only. */
-figure.nf-wide { --fw: min(1160px, calc(100vw - 48px)); width: var(--fw); margin-left: calc((100% - var(--fw)) / 2); margin-right: 0; }
+/* Wide figures leave the text column but stay centred on it. With the contents in the left margin (>= 1280px)
+   they only grow as far as the space between the contents and the window edge allows on both sides. */
+figure.nf-wide { --fw-max: 1160px; --fw: min(var(--fw-max), calc(100vw - 48px)); width: var(--fw); max-width: none; margin-left: calc((100% - var(--fw)) / 2); margin-right: 0; }
+figure.nf-wide > figcaption { max-width: 660px; margin-left: auto; margin-right: auto; }
 @media (min-width: 1280px) {
-  figure.nf-wide { --fw: min(1160px, calc(var(--width) + (100vw - var(--width)) / 2 - 56px)); margin-left: 0; }
-  figure.nf-wide > figcaption { margin-left: calc((var(--width) - 660px) / 2); }
+  figure.nf-wide { --toc: calc(max(24px, (100vw - 1600px) / 2) + clamp(170px, (100vw - 740px) / 2 - 72px, 230px) + 28px);
+                   --fw: min(var(--fw-max), calc(100vw - 2 * var(--toc))); }
 }
-figure.neuron-figure > figcaption { max-width: 660px; margin: .75rem auto 0; text-align: left; }
+.specimens.nf-wide { --fw-max: 1000px; }
 @media (max-width: 620px) {
   pfad-plane canvas { aspect-ratio: 1; }
   pfad-umap3d canvas { aspect-ratio: 1.15; }
-  .nf-panes { grid-template-columns: 1fr; gap: .6rem; }
+  pfad-umap3d canvas.nf-hist { aspect-ratio: 2.2; }
+  .nf-panes { gap: .5rem; }
+  .nf-pane-title { font-size: .7rem; }
+  .nf-edr { grid-template-columns: 1fr 1fr; }
+  .nf-edr .nf-pane:first-child { grid-column: 1 / -1; max-width: 300px; justify-self: center; width: 100%; }
   .nf-readout { flex-wrap: wrap; }
-  .nf-panes .nf-square { aspect-ratio: 1.2; }
+  .nf-panes .nf-square { aspect-ratio: 1; }
 }
+/* pfad-plane: the plane of the two expert directions on the left, the neuron and its experts on the right */
+pfad-plane { container-type: inline-size; }
+pfad-plane canvas.nf-plane { aspect-ratio: 1.08; }
+pfad-plane canvas.nf-dens { aspect-ratio: auto; }
+.nf-pright .nf-side-head { margin: .9rem 0 .5rem; }
+.nf-pcard + .nf-pcard { margin-top: .7rem; }
+.nf-pcard .nf-dens { margin-top: .35rem; }
+.nf-pleft .nf-bar { justify-content: center; }
+.nf-pright { margin-top: 1.2rem; }
+@container (min-width: 760px) {
+  .nf-pgrid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 2rem; align-items: center; }
+  .nf-pright { margin-top: 0; }
+}
+/* KaTeX layout boxes (stacked rows, radicals) can cover symbols; let hovers reach every annotated symbol */
+.katex .vlist, .katex svg { pointer-events: none; }
+.katex [data-variable], .katex [data-variable] .vlist { pointer-events: auto; }

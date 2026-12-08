@@ -3,7 +3,8 @@
   // when a light lines up with the direction one group of points varies least along, that group's shadow
   // snaps into a silhouette on the wall (a vehicle, then a dog). Those points then take the light's colour.
   // An illustration of PFAD: each light stands in for one expert's direction in the embedding space.
-  // The scene has no text; it loops slowly and can be turned by dragging or with the arrow keys.
+  // The space is round: a pale floor disc with concentric rings and no walls. The scene has no text; it loops
+  // slowly and can be turned by dragging or with the arrow keys.
   const TAU = 2 * Math.PI;
   const ink = "#49423d", amber = "#b36332", teal = "#357981", line = "#d5d0cc", wash = "#f8f7f5";
   const deepAmber = "#93491f", deepTeal = "#27626a";
@@ -17,6 +18,7 @@
   const END = 12.6;           // both shadows revealed
   const FADE = [16.5, 18.5];  // lights fade and colours return before the next loop
   const LOOP = 19.5;
+  const RINGS = [48, 80, 112];  // floor rings (the space is round, not a room)
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (time, start, end) => {
@@ -129,7 +131,7 @@
       const canvas = document.createElement("canvas");
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", "A cloud of grey points that looks random sits in the corner of a room. A copper light sweeps toward one wall until the cloud's shadow there becomes a vehicle, and the points that formed it turn copper. A teal light then does the same on the other wall, revealing a dog. The scene loops. Drag or use the arrow keys to turn it; Space pauses.");
+      canvas.setAttribute("aria-label", "A cloud of grey points that looks random floats above a round floor. A copper light sweeps toward one wall until the cloud's shadow there becomes a vehicle, and the points that formed it turn copper. A teal light then does the same on the other wall, revealing a dog. The scene loops. Drag or use the arrow keys to turn it; Space pauses.");
       this.append(canvas);
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
@@ -172,7 +174,9 @@
         const w = canvas.width, h = canvas.height;
         if (!w || !h) return;
         const P = view();
-        const corners = [[FRONT, WALL, 0], [WALL, WALL, 0], [WALL, FRONT, 0], [FRONT, FRONT, 0],
+        const R = RINGS[RINGS.length - 1];
+        const corners = [...Array.from({length: 16}, (_, q) => [R * Math.cos(q * TAU / 16), R * Math.sin(q * TAU / 16), 0]),
+          [FRONT, WALL, 0], [WALL, WALL, 0], [WALL, FRONT, 0],
           [FRONT, WALL, HEIGHT], [WALL, WALL, HEIGHT], [WALL, FRONT, HEIGHT],
           [0, -LAMP, 43], [-LAMP, 0, 43]].map(c => P(...c));
         const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
@@ -191,21 +195,20 @@
           if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = .5 / scale * devicePixelRatio; ctx.stroke(); }
         };
 
-        // room: two faint back walls and a floor, no outlines
+        // the space: a soft round floor with a few concentric rings, no box. The two shadow screens stay invisible;
+        // only the shadows themselves appear on them.
         const out = 1 - ease(time, ...FADE);
+        const ring = (r, z = 0) => Array.from({length: 97}, (_, q) => P(r * Math.cos(q * TAU / 96), r * Math.sin(q * TAU / 96), z));
         ctx.globalAlpha = 1;
-        poly([[FRONT, FRONT, 0], [WALL, FRONT, 0], [WALL, WALL, 0], [FRONT, WALL, 0]].map(c => P(...c)), wash, null);
-        const wallFrames = [
-          [[FRONT, WALL, 0], [WALL, WALL, 0], [WALL, WALL, HEIGHT], [FRONT, WALL, HEIGHT]],
-          [[WALL, WALL, 0], [WALL, FRONT, 0], [WALL, FRONT, HEIGHT], [WALL, WALL, HEIGHT]],
-        ];
-        wallFrames.forEach(f => poly(f.map(c => P(...c)), "#f4f2ef", null));
-        ctx.globalAlpha = .7;
+        poly(ring(RINGS[RINGS.length - 1]), wash, null);
+        ctx.lineWidth = .45 / scale * devicePixelRatio;
         ctx.strokeStyle = line;
-        ctx.lineWidth = .4 / scale * devicePixelRatio;
-        ctx.beginPath();
-        for (const c of [[WALL, WALL], [FRONT, WALL], [WALL, FRONT]]) { ctx.moveTo(...P(c[0], c[1], 0)); ctx.lineTo(...P(c[0], c[1], HEIGHT)); }
-        ctx.stroke();
+        RINGS.forEach((r, q) => {
+          ctx.globalAlpha = .45 + .25 * q / (RINGS.length - 1);
+          ctx.beginPath();
+          ring(r).forEach((pt, n) => n ? ctx.lineTo(...pt) : ctx.moveTo(...pt));
+          ctx.stroke();
+        });
         ctx.globalAlpha = 1;
 
         // shadows and beams
@@ -221,13 +224,6 @@
           ctx.beginPath();
           ctx.rect(k === 0 ? FRONT : -WALL, 0, WALL - FRONT, HEIGHT);
           ctx.clip();
-          // lit patch where the beam meets the wall
-          const lit = ctx.createRadialGradient(0, 44, 6, 0, 44, 95);
-          lit.addColorStop(0, L.color + "24");
-          lit.addColorStop(1, L.color + "00");
-          ctx.globalAlpha = power;
-          ctx.fillStyle = lit;
-          ctx.fillRect(L.range[0], 0, L.range[1] - L.range[0], HEIGHT);
           points.forEach((p, i) => { const [across, along] = coords(k, p); us[i] = across + (WALL - along) * tan; });
           L.raster.accumulate(us, zs);
           L.raster.paint(L.reference);

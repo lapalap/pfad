@@ -165,9 +165,9 @@
         b.onclick = () => { this.stopPlay(); this.setK(f.K); };
         return b;
       });
-      this.play = el("button", "nf-play", "Fit step by step");
+      this.play = el("button", "nf-play", "Pause");
       this.play.type = "button";
-      this.play.onclick = () => this.runPlay();
+      this.play.onclick = () => (this.auto ? this.stopPlay() : this.startPlay());
       bar.append(label, ...this.kButtons, this.play);
 
       const panes = el("div", "nf-panes");
@@ -178,7 +178,7 @@
       this.space = stage(left, "nf-square", (c, w, h) => this.drawSpace(c, w, h));
       this.recon = stage(right, "nf-square", (c, w, h) => this.drawRecon(c, w, h));
       this.space.canvas.setAttribute("role", "img");
-      this.space.canvas.setAttribute("aria-label", "Points of a synthetic neuron in a two-dimensional embedding plane, coloured by the expert each is assigned to, with arrows for the experts' directions.");
+      this.space.canvas.setAttribute("aria-label", "Points of a synthetic neuron in a two-dimensional embedding plane, colored by the expert each is assigned to, with arrows for the experts' directions.");
       this.recon.canvas.setAttribute("role", "img");
       this.recon.canvas.setAttribute("aria-label", "Each point's measured activation against PFAD's reconstruction; points approach the diagonal as experts are added.");
 
@@ -206,6 +206,8 @@
       this.abox = [quantile(D.a, .002), quantile(D.a, .998)];
       this.hover = -1;
       this.updateReadout();
+      new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; }, {threshold: .4}).observe(this);
+      if (reduced.matches) this.stopPlay(); else this.startPlay();
     }
     state(K) {
       const f = this.data.fits[K - 1];
@@ -230,22 +232,26 @@
       const t = this.t ?? 1, f = this.from, g = this.to;
       return {K: g.K, col: g.col, pred: g.pred.map((p, i) => f.pred[i] + (p - f.pred[i]) * t)};
     }
-    runPlay() {
-      this.stopPlay();
-      let K = 1;
-      this.setK(1);
-      const next = () => {
-        if (K >= this.data.fits.length) { this.playing = null; this.play.textContent = "Fit step by step"; return; }
-        K += 1; this.setK(K);
-        this.playing = setTimeout(next, 1700);
-      };
-      this.play.textContent = "Fitting…";
-      this.playing = setTimeout(next, 1400);
+    // Cycle 1 -> 2 -> ... -> K_max -> 1 while the figure is on screen; choosing a number stops the cycle.
+    startPlay() {
+      this.auto = true;
+      this.play.textContent = "Pause";
+      this.tickPlay();
+    }
+    tickPlay() {
+      clearTimeout(this.playing);
+      if (!this.auto) return;
+      const hold = this.K === this.data.fits.length ? 3400 : 2100;
+      this.playing = setTimeout(() => {
+        if (!this.auto) return;
+        if (this.visible && !reduced.matches) this.setK(this.K % this.data.fits.length + 1);
+        this.tickPlay();
+      }, hold);
     }
     stopPlay() {
-      if (this.playing) clearTimeout(this.playing);
-      this.playing = null;
-      this.play.textContent = "Fit step by step";
+      clearTimeout(this.playing);
+      this.auto = false;
+      this.play.textContent = "Play";
     }
     updateReadout() {
       const f = this.data.fits[this.K - 1], tau = this.data.tau, last = this.K === this.data.fits.length;
@@ -289,7 +295,7 @@
         c.beginPath(); c.arc(x, y, 5.5, 0, TAU); c.stroke();
       }
       c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "bottom"; c.globalAlpha = 1;
-      c.fillText("arrow: direction in which an expert’s estimate grows", frame[0] - 4, h - 2);
+      c.fillText(w < 300 ? "arrow: expert direction" : "arrow: direction in which an expert’s estimate grows", frame[0] - 4, h - 2);
     }
     drawRecon(c, w, h) {
       const D = this.data, m = {l: 34, r: 10, t: 10, b: 30};
@@ -374,33 +380,119 @@
       this.threshold = 0;
       this.isolated = -1;
 
-      this.canvasStage = stage(this, "nf-plane", (c, w, h) => this.render(c, w, h));
+      // left: the plane of the two expert directions; right: the neuron's distribution and one card per expert
+      const grid = el("div", "nf-pgrid"), left = el("div", "nf-pleft"), right = el("div", "nf-pright");
+      grid.append(left, right);
+      this.append(grid);
+      this.canvasStage = stage(left, "nf-plane", (c, w, h) => this.render(c, w, h));
       this.canvasStage.canvas.setAttribute("role", "img");
       const [a, b] = D.experts;
-      this.canvasStage.canvas.setAttribute("aria-label", `Images projected onto the plane of the ${a.label} and ${b.label} expert directions, ${Math.round(D.plane.angle)} degrees apart, with example images of each expert connected to their points.`);
+      this.canvasStage.canvas.setAttribute("aria-label", `Images projected onto the plane of the ${a.label} and ${b.label} expert directions, ${Math.round(D.plane.angle)} degrees apart, colored by expert.`);
       const bar = el("div", "nf-bar");
-      const chips = chipBar(D.experts.map(e => ({color: e.color, label: e.label, note: `${Math.round(100 * e.share)}%`})),
-        k => { this.isolated = this.isolated === k ? -1 : k; chips.set(this.isolated); this.canvasStage.draw(); });
       const wrap = el("label", "nf-slider");
       const out = el("output", "", "0σ");
       const input = el("input");
       Object.assign(input, {type: "range", min: 0, max: Math.floor(this.amax - 1), step: .5, value: 0});
-      input.oninput = () => { this.threshold = +input.value; out.textContent = `${input.value}σ`; this.canvasStage.draw(); };
-      wrap.append("Activation above ", input, out);
-      bar.append(chips.bar, wrap);
-      this.append(bar);
+      input.oninput = () => { this.threshold = +input.value; out.textContent = `${input.value}σ`; this.redraw(); };
+      wrap.append("Show activations above ", input, out);
+      bar.append(wrap);
+      left.append(bar);
+
+      this.dens = [];
+      const target = el("div", "nf-card nf-pcard");
+      const th = el("div", "nf-card-head");
+      th.append(el("span", "nf-card-name", `${D.model} ${D.neuron}`), el("small", "", `top 5 of ${D.n_img} images`));
+      target.append(th);
+      this.dens.push(this.densityStage(target, D.top, D.density.all, null, INK));
+      const head = el("div", "nf-side-head");
+      head.append(el("span", "", "PFAD explanation"),
+        el("small", "", `${D.K} experts · EDR ${D.edr.toFixed(2)} · held-out R² ${D.val_r2.toFixed(2)}`));
+      right.append(target, head);
+      this.cards = D.experts.map((e, k) => {
+        const r = el("div", "nf-card nf-pcard");
+        r.style.setProperty("--c", e.color);
+        const hd = el("button", "nf-card-head");
+        hd.type = "button"; hd.setAttribute("aria-pressed", "false"); hd.title = "Show this expert alone";
+        hd.append(el("span", "nf-card-name", e.label), el("small", "", `${Math.round(100 * e.share)}% of images`));
+        hd.onclick = () => this.isolate(k);
+        r.append(hd);
+        const v = el("div", "nf-terms");
+        v.append(el("span", "nf-terms-label", "vocabulary"), e.texts.map(t => t[0]).join(" · "));
+        r.append(v);
+        this.dens.push(this.densityStage(r, e.examples, D.density.experts[k], D.density.all, e.color, k === D.experts.length - 1));
+        right.append(r);
+        return r;
+      });
       await this.sp.ready;
-      this.canvasStage.draw();
+      this.redraw();
+    }
+    isolate(k) {
+      this.isolated = this.isolated === k ? -1 : k;
+      this.cards.forEach((r, j) => {
+        r.classList.toggle("nf-dim", this.isolated >= 0 && j !== this.isolated);
+        r.querySelector("button").setAttribute("aria-pressed", String(j === this.isolated));
+      });
+      this.redraw();
+    }
+    redraw() { this.canvasStage.draw(); this.dens.forEach(s => s.draw()); }
+    // Example images over a smoothed activation density (log10(1 + count)), each image tied to its activation.
+    densityStage(parent, items, curve, base, color, ticks = false) {
+      const D = this.data, De = D.density;
+      const s = stage(parent, "nf-dens", (c, w, h) => {
+        const n = items.length, gap = w < 360 ? 4 : 7;
+        const img = Math.min(58, (w - (n - 1) * gap) / n);
+        const l = 4, r = 4, pt = img + 34, pb = h - (ticks ? 26 : 6);
+        const xs = v => l + (v - De.xlim[0]) / (De.xlim[1] - De.xlim[0]) * (w - l - r);
+        const ys = v => pb - v / De.ylim[1] * (pb - pt);
+        const c0 = De.c[0], dc = De.c[1] - De.c[0];
+        const at = (arr, v) => {
+          const f = clamp((v - c0) / dc, 0, arr.length - 1), i = Math.floor(f), t = f - i;
+          return arr[i] + (arr[Math.min(i + 1, arr.length - 1)] - arr[i]) * t;
+        };
+        const path = arr => { c.beginPath(); arr.forEach((v, i) => { const x = xs(De.c[i]), y = ys(v); i ? c.lineTo(x, y) : c.moveTo(x, y); }); };
+        c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
+        c.beginPath(); c.moveTo(l, pb + .5); c.lineTo(w - r, pb + .5); c.stroke();
+        if (base) { path(base); c.strokeStyle = GREY; c.lineWidth = 1.2; c.setLineDash([4, 3]); c.stroke(); c.setLineDash([]); }
+        path(curve); c.lineTo(xs(De.c[De.c.length - 1]), pb); c.lineTo(xs(De.c[0]), pb); c.closePath();
+        c.globalAlpha = .14; c.fillStyle = color; c.fill();
+        path(curve); c.globalAlpha = 1; c.strokeStyle = color; c.lineWidth = 1.8; c.stroke();
+        if (this.threshold > 0) {
+          const tx = xs(this.threshold);
+          c.globalAlpha = .7; c.fillStyle = "#fff"; c.fillRect(l, pt - 4, tx - l, pb - pt + 4);
+          c.globalAlpha = 1; c.strokeStyle = INK; c.lineWidth = 1; c.setLineDash([3, 3]);
+          c.beginPath(); c.moveTo(tx, pt - 4); c.lineTo(tx, pb); c.stroke(); c.setLineDash([]);
+        }
+        const font = c.font;
+        c.font = font.replace(/[\d.]+px/, v => `${parseFloat(v) - 2}px`);
+        if (ticks) {
+          c.fillStyle = MUTED; c.textBaseline = "top"; c.textAlign = "center";
+          for (let v = 0; v <= De.xlim[1]; v += 2) { c.textAlign = v ? "center" : "left"; c.fillText(fmt(v).replace(".0", ""), xs(v) - (v ? 0 : 1), pb + 5); }
+        }
+        const step = (w - img) / Math.max(n - 1, 1);
+        items.forEach((t, j) => {
+          const ix = j * step, px = xs(t.x), py = ys(at(curve, t.x));
+          c.globalAlpha = .6; c.strokeStyle = color; c.lineWidth = 1;
+          c.beginPath(); c.moveTo(ix + img / 2, img + 18); c.lineTo(px, py); c.stroke();
+          dot(c, px, py, 2.8, color, 1);
+          c.globalAlpha = t.x < this.threshold ? .35 : 1;
+          drawTile(c, this.sp, t.tile, ix, 0, img);
+          c.globalAlpha = 1; c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
+          c.fillText(fmt(t.x), ix + img / 2, img + 3);
+        });
+        c.font = font;
+      });
+      s.canvas.setAttribute("role", "img");
+      s.canvas.setAttribute("aria-label", `Example images above the distribution of activations, on a log scale.`);
+      s.canvas.style.height = ticks ? "9.6rem" : "8.4rem";
+      return s;
     }
     visible(i) {
       const P = this.data.points;
       return (this.isolated < 0 || P.e[i] === this.isolated) && P.a[i] >= this.threshold;
     }
     render(c, w, h) {
-      const D = this.data, P = D.points, small = w < 520;
-      const img = small ? 40 : 56, gap = small ? 5 : 8;
-      // images of expert 2 (vehicles) along the top, of expert 1 (dogs) down the right side
-      const m = {l: 28, r: img + 2 * gap + 8, t: img + 30, b: 28};
+      const D = this.data, P = D.points;
+      const m = {l: 26, r: 8, t: 8, b: 26};
       const {P: S, frame} = fitBox([this.box[0] - .04, this.box[1] + .04, this.box[2] - .04, this.box[3] + .04],
         [m.l, m.t, w - m.l - m.r, h - m.t - m.b]);
       const [fx0, fx1, fy0, fy1] = frame;
@@ -438,6 +530,8 @@
         if (this.isolated >= 0 && this.isolated !== k) return;
         const [tx, ty] = S(g.v[0] * g.ext, g.v[1] * g.ext);
         arrow(c, ox, oy, tx, ty, D.experts[k].color, 2.4);
+        c.textAlign = k === 0 ? "right" : "left"; c.textBaseline = k === 0 ? "top" : "middle";
+        halo(c, D.experts[k].label, k === 0 ? tx : tx + 8, k === 0 ? ty + 9 : ty, D.experts[k].color, "600");
       });
       c.textAlign = "center"; c.textBaseline = "middle";
       const font = c.font;
@@ -451,38 +545,6 @@
       c.textAlign = "left";
       halo(c, `${Math.round(a1 * 180 / Math.PI)}°`, ox + rad * 1.08 * Math.cos(-a1 / 2), oy + rad * 1.08 * Math.sin(-a1 / 2), INK);
       dot(c, ox, oy, 3, INK, 1);
-
-      // example images, each tied to its point
-      (D.anchors || []).forEach((row, k) => {
-        if (this.isolated >= 0 && this.isolated !== k) return;
-        const col = D.experts[k].color;
-        const items = row.map(a => ({...a, p: S(P.x[a.point], P.y[a.point])}))
-          .filter(a => a.x >= this.threshold);
-        if (k === 1) items.sort((u, v) => u.p[0] - v.p[0]); else items.sort((u, v) => u.p[1] - v.p[1]);
-        const n = row.length;
-        items.forEach((a, order) => {
-          let ix, iy;
-          if (k === 1) {      // top row, spread over the frame width
-            const step = (fx1 - fx0 - img) / Math.max(n - 1, 1);
-            ix = fx0 + order * step; iy = 6;
-          } else {            // right column
-            const step = (fy1 - fy0 - img - 18) / Math.max(n - 1, 1);
-            ix = w - img - gap; iy = fy0 + order * step;
-          }
-          const [px, py] = a.p;
-          const ex = k === 1 ? ix + img / 2 : ix, ey = k === 1 ? iy + img + 16 : iy + img / 2;
-          c.globalAlpha = .7; c.strokeStyle = col; c.lineWidth = 1;
-          c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke();
-          c.globalAlpha = 1; c.lineWidth = 1.6; c.strokeStyle = "#fff";
-          c.beginPath(); c.arc(px, py, 4.2, 0, TAU); c.stroke();
-          c.strokeStyle = col; c.lineWidth = 1.4;
-          c.beginPath(); c.arc(px, py, 4.2, 0, TAU); c.stroke();
-          drawTile(c, this.sp, a.tile, ix, iy, img);
-          c.strokeStyle = col; c.lineWidth = 1.2; c.strokeRect(ix + .5, iy + .5, img - 1, img - 1);
-          c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
-          c.fillText(fmt(a.x), ix + img / 2, iy + img + 2);
-        });
-      });
     }
   }
 
@@ -490,6 +552,123 @@
   // Expert colours by slot: an expert keeps its slot (and name) as the number of experts grows.
   const PALETTE = [COPPER, TEAL, GREEN, PLUM, "#c0912c", "#46689e", "#a8434f", "#2f8f6f", "#8a6a4a", "#c06b8f",
                    "#6b7f99", "#8f8f2a", "#3e4f7a", "#d08a5c", "#5a9bb0", "#7a3e5c", "#88a35a", "#9b6fb3", "#4a8a8a", "#a0522d"];
+  // ------------------------------------------------------------------ effective decomposition rank of two experts
+  class EDR extends Figure {
+    async build() {
+      this.angle = 90; this.share = .5;
+      const PRESETS = [
+        ["Same direction", 0, .5], ["Orthogonal", 90, .5], ["One rare expert", 90, .06],
+        ["Dogs and vehicles", Math.acos(.635) * 180 / Math.PI, .386],
+      ];
+      const bar = el("div", "nf-bar nf-presets");
+      this.presetButtons = PRESETS.map(([name, ang, share]) => {
+        const b = el("button", "nf-chip nf-preset", name);
+        b.type = "button";
+        b.onclick = () => this.set(ang, share);
+        return b;
+      });
+      bar.append(...this.presetButtons);
+      const panes = el("div", "nf-edr");
+      const geo = el("div", "nf-pane"), mat = el("div", "nf-pane"), spec = el("div", "nf-pane");
+      geo.append(el("p", "nf-pane-title", "Representatives"));
+      mat.append(el("p", "nf-pane-title", "Weighted similarity S"));
+      spec.append(el("p", "nf-pane-title", "Normalized eigenvalues"));
+      panes.append(geo, mat, spec);
+      this.geo = stage(geo, "nf-square", (c, w, h) => this.drawGeo(c, w, h));
+      this.mat = stage(mat, "nf-square", (c, w, h) => this.drawMat(c, w, h));
+      this.spec = stage(spec, "nf-square", (c, w, h) => this.drawSpec(c, w, h));
+      this.geo.canvas.setAttribute("role", "img");
+      this.geo.canvas.setAttribute("aria-label", "Two representative directions; drag the second arrow to change the angle between them.");
+      const sliders = el("div", "nf-bar");
+      const mk = (label, min, max, step, get, set, show) => {
+        const wrap = el("label", "nf-slider");
+        const input = el("input"), out = el("output");
+        Object.assign(input, {type: "range", min, max, step});
+        input.oninput = () => { set(+input.value); this.update(); };
+        wrap.append(label, input, out);
+        sliders.append(wrap);
+        return () => { input.value = get(); out.textContent = show(get()); };
+      };
+      this.syncs = [
+        mk("Angle ", 0, 90, 1, () => this.angle, v => { this.angle = v; }, v => `${Math.round(v)}°`),
+        mk("Share of expert 1 ", .02, .98, .01, () => this.share, v => { this.share = v; }, v => `${Math.round(100 * v)}%`),
+      ];
+      this.result = el("p", "nf-edr-result");
+      this.append(bar, panes, sliders, this.result);
+      let drag = false;
+      const c = this.geo.canvas;
+      c.addEventListener("pointerdown", ev => { drag = true; c.setPointerCapture(ev.pointerId); this.dragTo(ev); });
+      c.addEventListener("pointermove", ev => { if (drag) this.dragTo(ev); });
+      c.addEventListener("lostpointercapture", () => { drag = false; });
+      this.update();
+    }
+    set(angle, share) { this.angle = angle; this.share = share; this.update(); }
+    dragTo(ev) {
+      const r = this.geo.canvas.getBoundingClientRect(), [ox, oy] = this.origin;
+      const a = Math.atan2(-(ev.clientY - r.top - oy), ev.clientX - r.left - ox) * 180 / Math.PI;
+      this.angle = clamp(a, 0, 90);
+      this.update();
+    }
+    compute() {
+      const p1 = this.share, p2 = 1 - p1, cs = Math.cos(this.angle * Math.PI / 180);
+      const off = Math.sqrt(p1 * p2) * cs;
+      const disc = Math.sqrt(((p1 - p2) / 2) ** 2 + off ** 2);
+      const lam = [.5 + disc, .5 - disc].map(v => Math.max(v, 0));
+      const H = -lam.reduce((s, l) => s + (l > 1e-12 ? l * Math.log(l) : 0), 0);
+      return {S: [[p1, off], [off, p2]], lam, edr: Math.exp(H), cs};
+    }
+    update() {
+      this.syncs.forEach(f => f());
+      this.r = this.compute();
+      this.result.replaceChildren("EDR = exp(entropy of the eigenvalues) = ", el("strong", "", this.r.edr.toFixed(2)));
+      this.geo.draw(); this.mat.draw(); this.spec.draw();
+    }
+    drawGeo(c, w, h) {
+      const R = Math.min(w, h) * .62, ox = w * .2, oy = h * .8;
+      this.origin = [ox, oy];
+      c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
+      c.beginPath(); c.arc(ox, oy, R, -Math.PI / 2, 0); c.stroke();
+      const a = this.angle * Math.PI / 180;
+      const w1 = 1.2 + 7 * this.share, w2 = 1.2 + 7 * (1 - this.share);
+      arrow(c, ox, oy, ox + R, oy, TEAL, w1);
+      arrow(c, ox, oy, ox + R * Math.cos(a), oy - R * Math.sin(a), COPPER, w2);
+      c.strokeStyle = INK; c.lineWidth = 1;
+      c.beginPath(); c.arc(ox, oy, R * .28, -a, 0); c.stroke();
+      c.textAlign = "left"; c.textBaseline = "middle";
+      halo(c, `${Math.round(this.angle)}°`, ox + R * .32 * Math.cos(a / 2), oy - R * .32 * Math.sin(a / 2), INK);
+      halo(c, "e₁", ox + R + 6, oy + 12, TEAL, "bold");
+      halo(c, "e₂", ox + (R + 12) * Math.cos(a), oy - (R + 12) * Math.sin(a), COPPER, "bold");
+      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "bottom";
+      c.fillText("thickness: share of images", 4, h - 2);
+    }
+    drawMat(c, w, h) {
+      const S = this.r.S, s = Math.min(w, h) * .34, x0 = (w - 2 * s) / 2, y0 = (h - 2 * s) / 2 - 6;
+      const cols = [[TEAL, null], [null, COPPER]];
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        const v = S[i][j], x = x0 + j * s, y = y0 + i * s;
+        c.globalAlpha = .1 + .85 * clamp(v / .98, 0, 1);
+        c.fillStyle = cols[i][j] || INK;
+        c.fillRect(x + 2, y + 2, s - 4, s - 4);
+        c.globalAlpha = 1;
+        c.fillStyle = v > .45 ? "#fff" : INK; c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillText(v.toFixed(2), x + s / 2, y + s / 2);
+      }
+    }
+    drawSpec(c, w, h) {
+      const lam = this.r.lam, bw = w * .22, base = h * .8, top = h * .14;
+      lam.forEach((l, j) => {
+        const x = w * (.3 + .4 * j) - bw / 2, hh = (base - top) * l;
+        c.globalAlpha = 1; c.fillStyle = j === 0 ? INK : GREY;
+        c.fillRect(x, base - hh, bw, hh);
+        c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "bottom";
+        c.fillText(l.toFixed(2), x + bw / 2, base - hh - 3);
+        c.fillStyle = MUTED; c.textBaseline = "top";
+        c.fillText(`λ${j ? "₂" : "₁"}`, x + bw / 2, base + 4);
+      });
+      c.strokeStyle = LINE; c.beginPath(); c.moveTo(w * .08, base); c.lineTo(w * .92, base); c.stroke();
+    }
+  }
+
   class Umap3d extends Figure {
     async build() {
       const D = this.data = await loadJSON(this.dataset.src);
@@ -554,14 +733,18 @@
       const sideIn = el("div", "nf-side-in");
       sideIn.append(sideHead, this.cards);
       side.append(sideIn);
-      main.append(bar, wrap, this.topBox);
+      const hwrap = el("div", "nf-stage nf-hist-wrap");
+      main.append(bar, wrap, hwrap, this.topBox);
       layout.append(main, side);
       this.append(layout);
       this.view = stage(wrap, "nf-3d", (c, w, h) => this.render(c, w, h));
+      this.histView = stage(hwrap, "nf-hist", (c, w, h) => this.renderHist(c, w, h));
+      this.histView.canvas.setAttribute("role", "img");
+      this.histView.canvas.setAttribute("aria-label", "Histogram of the neuron's activation over all training images on a log scale; each bar is split by the experts its images are assigned to.");
       const cv = this.view.canvas;
       cv.tabIndex = 0;
       cv.setAttribute("role", "img");
-      cv.setAttribute("aria-label", `A rotatable 3-D view: a map of image embeddings on the floor; images with activation above ${D.umap3d.min_sigma} standard deviations rise to their activation, coloured by expert. A slider sets the number of experts.`);
+      cv.setAttribute("aria-label", `A rotatable 3-D view: a map of image embeddings on the floor; images with activation above ${D.umap3d.min_sigma} standard deviations rise to their activation, colored by expert. A slider sets the number of experts.`);
       this.tip = el("div", "nf-tip"); this.tip.hidden = true;
       wrap.append(this.tip);
 
@@ -588,6 +771,14 @@
         const m = {ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.06], ArrowDown: [0, .06]}[ev.key];
         if (m) { ev.preventDefault(); this.turn(...m); }
       });
+      // slow turntable while the view is on screen; pointer or keyboard focus on the view pauses it
+      this.paused = false;
+      new IntersectionObserver(([e]) => { this.onscreen = e.isIntersecting; this.spin(); }, {threshold: .2}).observe(cv);
+      const pause = p => { this.paused = p; this.spin(); };
+      cv.addEventListener("pointerenter", () => pause(true));
+      cv.addEventListener("pointerleave", () => pause(false));
+      cv.addEventListener("focus", () => pause(true));
+      cv.addEventListener("blur", () => pause(false));
 
       await this.sp.ready;
       this.topBox.append(this.card("Highest activations", "", null, D.top, null));
@@ -623,6 +814,7 @@
       const f = this.fit;
       this.kOut.textContent = String(K);
       this.r2.replaceChildren("held-out R² ", el("strong", "", f.val_r2.toFixed(2)));
+      if (f.edr !== undefined) this.r2.append(" · EDR ", el("strong", "", f.edr.toFixed(2)));
       this.col = Array.from(f.assign, k => PALETTE[f.slot[k] % PALETTE.length]);
       this.alpha = K === 1 ? new Float32Array(this.n).fill(.7) : f.conf.map(allocAlpha);
       // expert rows in slot order; a row's head shows that expert alone
@@ -635,6 +827,7 @@
         return r;
       });
       this.cards.replaceChildren(...rows);
+      this.histView.draw();
       this.cards.scrollTop = 0;
       this.fade();
       if (this.hover >= 0) { const h = this.hover; this.hover = -1; this.setHover(h); }
@@ -657,6 +850,20 @@
       }
       this.setHover(-1);
       this.view.draw();
+      this.histView.draw();
+    }
+    spin() {
+      if (this.spinReq || !this.onscreen || this.paused || reduced.matches) return;
+      let last = performance.now();
+      const tick = now => {
+        this.spinReq = 0;
+        if (!this.onscreen || this.paused) return;
+        this.yaw += Math.min(now - last, 50) * 1.5e-4;      // about 40 s per turn
+        last = now;
+        if (this.fit) this.view.draw();
+        this.spinReq = requestAnimationFrame(tick);
+      };
+      this.spinReq = requestAnimationFrame(tick);
     }
     turn(dyaw, dpitch) {
       this.yaw += dyaw;
@@ -688,6 +895,50 @@
       text.append(el("b", "", `activation ${fmt(P.a[i])}`), who);
       this.tip.append(text);
       placeTip(this.tip, this.sx[i], this.sy[i], this.view.w, this.view.h);
+    }
+    // Activation distribution of all training images (log count); each bar is split by the experts of its images.
+    renderHist(c, w, h) {
+      if (!this.fit || !this.data.hist) return;
+      const Hd = this.data.hist, n = Hd.n, nb = n.length, f = this.fit;
+      const L = 48, R = 8, T = 18, B = 24, pw = w - L - R, ph = h - T - B;
+      const x0 = Hd.lo, x1 = Hd.lo + nb * Hd.w;
+      const X = v => L + (v - x0) / (x1 - x0) * pw;
+      const top = Math.log10(Math.max(...n) + 1);
+      const Y = cnt => T + ph - Math.log10(cnt + 1) / top * ph;
+      c.lineWidth = 1; c.strokeStyle = LINE; c.fillStyle = MUTED; c.textAlign = "right"; c.textBaseline = "middle";
+      const cnt = v => v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v);
+      for (let e = 0; 10 ** e <= Math.max(...n); e += 2) {
+        const y = Y(10 ** e);
+        c.beginPath(); c.moveTo(L, y); c.lineTo(w - R, y); c.stroke();
+        c.fillText(cnt(10 ** e), L - 6, y);
+      }
+      c.textAlign = "right"; c.textBaseline = "alphabetic";
+      c.fillText(w < 560 ? "images, log scale" : "images per 0.25σ bin, log scale", w - R, T - 6);
+      const order = f.slot.map((s, k) => [s, k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+      const bw = pw / nb;
+      for (let b = 0; b < nb; b++) {
+        const tot = n[b];
+        if (!tot) continue;
+        const colH = T + ph - Y(tot);
+        let yb = T + ph;
+        for (const k of order) {
+          const v = f.hist[k][b];
+          if (!v) continue;
+          const hh = colH * v / tot;
+          c.fillStyle = this.isolated < 0 || this.isolated === k ? PALETTE[f.slot[k] % PALETTE.length] : "#e6e2de";
+          c.fillRect(L + b * bw + .5, yb - hh, Math.max(bw - 1, .5), hh);
+          yb -= hh;
+        }
+      }
+      // threshold of the raised points in the 3-D view
+      const ms = this.data.umap3d.min_sigma, xs = X(ms);
+      c.strokeStyle = INK; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(xs, T); c.lineTo(xs, T + ph); c.stroke();
+      c.setLineDash([]);
+      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "alphabetic";
+      c.fillText(w < 560 ? `3-D view: above ${ms}σ` : `raised in the 3-D view above ${ms}σ`, xs + 4, T - 6);
+      c.textAlign = "center"; c.textBaseline = "top";
+      for (let v = Math.ceil(x0 / 2) * 2; v <= x1; v += 2) c.fillText(`${v}σ`, X(v), T + ph + 5);
     }
     render(c, w, h) {
       if (!this.fit) return;
@@ -751,4 +1002,5 @@
   customElements.define("pfad-method", Method);
   customElements.define("pfad-plane", Plane);
   customElements.define("pfad-umap3d", Umap3d);
+  customElements.define("pfad-edr", EDR);
 })();
