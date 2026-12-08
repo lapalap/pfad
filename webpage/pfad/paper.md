@@ -34,18 +34,18 @@ The usual way to find out what a neuron in a vision model does is to show it a l
 
 ## How PFAD works {#method}
 
-For every image $x$, PFAD uses two things we already have: the neuron’s activation $\var{activation}{y(x)}$ and an embedding $\var{embedding}{z(x)}$ of the image from a separate encoder such as SigLIP2. The embedding gives us coordinates in which to describe images. PFAD approximates the neuron with a few *experts*, each a linear function of the embedding, and every image uses the expert that reconstructs its activation best:
+For every image $x$, PFAD uses two things we already have: the neuron’s activation $\var{activation}{y(x)}$ and an embedding $\var{embedding}{z(x)}$ of the image from a separate encoder such as SigLIP2. The embedding gives us coordinates in which to describe images. PFAD approximates the neuron with a few *experts*, each a linear function of the embedding. A gate $\var{assignment}{h}$ sends every image to the expert that reconstructs its activation best:
 
 :::equation approx How PFAD approximates the neuron
 \begin{gathered}
-\var{activation}{y(x)} \approx \var{direction}{w}_{k^\star(x)}^\top \var{embedding}{z(x)} + \var{offset}{b}_{k^\star(x)} \\[4pt]
-\var{assignment}{k^\star(x)} = \arg\min_k \big(\var{activation}{y(x)} - \var{direction}{w}_k^\top \var{embedding}{z(x)} - \var{offset}{b}_k\big)^2
+\var{activation}{y(x)} \approx \var{direction}{w}_{h(x,y)}^\top \var{embedding}{z(x)} + \var{offset}{b}_{h(x,y)} \\[4pt]
+\var{assignment}{h(x,y)} = \arg\min_k \big(\var{activation}{y(x)} - \var{direction}{w}_k^\top \var{embedding}{z(x)} - \var{offset}{b}_k\big)^2
 \end{gathered}
 :::
 
 Fitting alternates two steps, much as in k-means: assign every image to an expert, then refit each expert by ridge regression on its own images. The assignment also gives a small bonus to experts whose top images look like $x$, which keeps each expert visually coherent. PFAD starts with one expert and adds more until the $R^2$ on held-out images reaches a target $\var{tau}{\tau}$.
 
-There is one twist. The assignment looks at the activation, not just at the embedding, so two images that look alike can go to different experts if the neuron treats them differently. That is what lets PFAD separate patterns that overlap in embedding space. Figure 1 runs the whole procedure on a synthetic neuron that responds to three hidden concepts.
+There is one twist. The gate looks at the activation $y$, not just at the embedding, so two images that look alike can go to different experts if the neuron treats them differently. That is what lets PFAD separate patterns that overlap in embedding space. Figure 1 runs the whole procedure on a synthetic neuron that responds to three hidden concepts.
 
 <figure class="neuron-figure" id="method-demo">
   <pfad-method data-src="./data/synthetic"></pfad-method>
@@ -58,25 +58,25 @@ Once the experts are fit, we name them. We average the embeddings of each expert
 
 Neuron 417 in layer `mixed4d` of InceptionV1 looks like an emergency-vehicle detector. Its five strongest ImageNet images all show emergency vehicles. When we fit PFAD on all 1.28 million training images, it splits the neuron into two experts. One covers vehicles. The other, which takes 39% of the images, covers dogs. Together they explain 87% of the variance on held-out images. The words closest to the two experts are “minivan” and “Bernese mountain dog.”
 
-In SigLIP2 space the two expert directions are 50° apart. Figure 2 places the images in the plane they span, next to the activation distributions of the neuron and its experts. The two groups overlap a lot in this plane, and the activation is what keeps them apart. The distributions show why nobody spots the dogs: the dog expert’s activations fade out around 5σ, while the top images all sit near 9σ.
+In SigLIP2 space the two expert directions are 50° apart. Figure 2 shows the images in the plane they span, with the activation histogram split by expert. The two groups overlap a lot in this plane, and the activation is what keeps them apart. The histogram shows why nobody spots the dogs: the dog expert’s images fade out around 5σ, while the top images all sit near 9σ.
 
 <figure class="neuron-figure nf-wide" id="directions">
   <pfad-plane data-src="./data/inceptionv1_417"></pfad-plane>
-  <figcaption><strong>Figure 2.</strong> Neuron <code>mixed4d:417</code>. Left: images in the plane of its two expert directions. Right: top images and expert examples over their activation distributions (dashed: all images). Click an expert to show it alone.</figcaption>
+  <figcaption><strong>Figure 2.</strong> Neuron <code>mixed4d:417</code>. Right: images in the plane of its two expert directions, and the activation histogram split by expert. Click an expert to show it alone.</figcaption>
 </figure>
 
 ## How many patterns? {#edr}
 
-Counting experts is not the same as counting patterns. Two experts can cover nearly the same images, and an expert that takes 1% of the images should not count as much as one that takes half. The *effective decomposition rank* (EDR) accounts for both. It weights each expert by its share of the images and compares experts through their representative embeddings:
+Counting experts is not the same as counting patterns. Two experts can cover nearly the same images, and an expert that takes 1% of the images should not count as much as one that takes half. The *effective decomposition rank* (EDR) accounts for both. It weights each expert by its share of the images and compares experts through representative embeddings, the normalized mean embedding of each expert’s top images:
 
 :::equation edr Effective decomposition rank
 \begin{gathered}
-\var{similarity}{S}_{kl} = \sqrt{\var{usage}{\pi_k}\,\var{usage}{\pi_l}}\;\var{representative}{e_k}^\top \var{representative}{e_l} \\[4pt]
-\mathrm{EDR} = \exp\Big(-\sum_j \var{eigen}{\lambda_j} \log \var{eigen}{\lambda_j}\Big)
+(\var{similarity}{S_\pi})_{kl} = \sqrt{\var{usage}{\pi_k}\,\var{usage}{\pi_l}}\;\var{representative}{\hat{e}_k}^\top \var{representative}{\hat{e}_l} \\[4pt]
+\mathrm{EDR} = \exp\Big(-\sum_i \var{spectrum}{p_i} \log \var{spectrum}{p_i}\Big)
 \end{gathered}
 :::
 
-EDR is 1 for a neuron with a single pattern and $K$ for $K$ equally common, unrelated patterns. That makes it a simple measure of how monosemantic a neuron is: the closer to 1, the more the neuron sticks to one thing. The dog and vehicle experts above have an EDR of 1.58. Figure 3 lets you try other pairs.
+EDR is 1 when all experts point the same way, and $K$ when $K$ experts take equal shares and point in unrelated directions. That makes it a rough gauge of how monosemantic a neuron is: the closer to 1, the more the neuron sticks to one thing. Like the experts, EDR lives in the chosen embedding space, so compare values only under the same encoder. The dog and vehicle experts above have an EDR of 1.58. Figure 3 lets you try other pairs.
 
 <figure class="neuron-figure" id="edr-demo">
   <pfad-edr></pfad-edr>
@@ -94,9 +94,54 @@ The second slider controls how hard PFAD works during fitting to keep rarely use
   <figcaption><strong>Figure 4.</strong> PFAD fits of InceptionV1 neuron <code>mixed4e:55</code>. Training images sit on a map of their embeddings, raised to their activation and colored by expert; the histogram below splits the activation distribution by expert.</figcaption>
 </figure>
 
+## How well does it work? {#evaluation}
+
+To check that PFAD finds patterns that are really there, we built neurons whose ingredients we know. Each synthetic neuron mixes up to five ImageNet classes, scored by CLIP and combined either with a max (fire if any class is present) or with a random weighted sum. Given the right number of experts, PFAD generally recovers the source classes better than clustering the top images. When PFAD picks the number of experts itself, the average EDR rises with the number of classes mixed in.
+
+The harder test is the one from the introduction. We built neurons with three ingredients, one of which produces only moderate activations and never appears among the top 100 images, although it covers roughly a quarter to a third of the data. PFAD recovers this hidden ingredient with a recall of 0.63 and 0.43 in two settings, against 0.40 and 0.05 for the best clustering baseline. It does not always find it, but it finds it far more often than a look at the top would.
+
+On real neurons, we asked whether the experts are easier to describe than the neurons they come from. We took 50 neurons from each of five vision models, labeled every expert with its nearest vocabulary term, and scored the labels with CoSy. CoSy generates images from a label with a text-to-image model and checks how strongly the neuron responds to them compared with natural control images. AUC measures how well the two sets of images separate, and MAD how far apart their mean activations are. Table 1 compares PFAD’s best expert per neuron with three methods that give each neuron a single label.
+
+<figure class="nf-table" id="cosy-table">
+  <figcaption><strong>Table 1.</strong> CoSy scores on 50 neurons per model (mean ± std, higher is better). PFAD counts its best expert per neuron. Bold: within 0.005 of the best.</figcaption>
+  <div class="nf-table-scroll">
+  <table>
+    <thead>
+      <tr><th></th><th></th><th colspan="4">ImageNet</th><th>Places365</th></tr>
+      <tr><th scope="col">Method</th><th></th><th scope="col">ResNet18</th><th scope="col">ResNet50</th><th scope="col">ViT-B/16</th><th scope="col">DINO ViT-S/8</th><th scope="col">ResNet50</th></tr>
+    </thead>
+    <tbody>
+      <tr class="nf-ours"><th rowspan="2" scope="rowgroup">PFAD (ours)</th><td class="nf-metric">AUC</td><td><strong>0.94<small>±0.09</small></strong></td><td><strong>0.96<small>±0.09</small></strong></td><td><strong>0.89<small>±0.11</small></strong></td><td><strong>0.95<small>±0.08</small></strong></td><td>0.92<small>±0.13</small></td></tr>
+      <tr class="nf-ours"><td class="nf-metric">MAD</td><td>3.79<small>±1.94</small></td><td>4.82<small>±2.47</small></td><td><strong>1.69<small>±0.69</small></strong></td><td>4.18<small>±2.36</small></td><td><strong>3.84<small>±2.64</small></strong></td></tr>
+      <tr><th rowspan="2" scope="rowgroup">MILAN</th><td class="nf-metric">AUC</td><td>0.61<small>±0.23</small></td><td>0.44<small>±0.23</small></td><td>0.53<small>±0.19</small></td><td>0.59<small>±0.21</small></td><td>0.65<small>±0.28</small></td></tr>
+      <tr><td class="nf-metric">MAD</td><td>0.69<small>±1.35</small></td><td>−0.08<small>±0.72</small></td><td>0.12<small>±0.76</small></td><td>0.37<small>±0.91</small></td><td>1.11<small>±1.67</small></td></tr>
+      <tr><th rowspan="2" scope="rowgroup">CLIP-Dissect</th><td class="nf-metric">AUC</td><td>0.93<small>±0.11</small></td><td>0.95<small>±0.08</small></td><td>0.78<small>±0.19</small></td><td><strong>0.95<small>±0.08</small></strong></td><td>0.92<small>±0.11</small></td></tr>
+      <tr><td class="nf-metric">MAD</td><td><strong>3.85<small>±1.88</small></strong></td><td><strong>4.98<small>±2.57</small></strong></td><td>1.29<small>±1.01</small></td><td><strong>4.59<small>±2.62</small></strong></td><td>3.73<small>±2.39</small></td></tr>
+      <tr><th rowspan="2" scope="rowgroup">INVERT</th><td class="nf-metric">AUC</td><td>0.93<small>±0.11</small></td><td><strong>0.96<small>±0.06</small></strong></td><td><strong>0.89<small>±0.17</small></strong></td><td>0.73<small>±0.27</small></td><td><strong>0.94<small>±0.08</small></strong></td></tr>
+      <tr><td class="nf-metric">MAD</td><td>3.23<small>±1.72</small></td><td>4.62<small>±2.26</small></td><td>1.67<small>±0.82</small></td><td>2.70<small>±3.48</small></td><td>3.54<small>±1.99</small></td></tr>
+    </tbody>
+  </table>
+  </div>
+</figure>
+
+PFAD’s best expert is at or near the top for every model. The single-label methods each have a weak spot: CLIP-Dissect drops to an AUC of 0.78 on ViT-B/16, INVERT to 0.73 on DINO, and MILAN trails everywhere. Taking the best of several labels is a generous comparison, so we also looked at the worst expert of each neuron. On average it still scores above chance for every model except ViT-B/16.
+
+The experts are also more monosemantic than the neurons they come from. We computed five standard monosemanticity scores on each neuron and on each of its experts (Figure 5). Four of the five go up, embedding similarity by 40%, and the fifth, MS, barely moves. These scores are measured in SigLIP2, the space PFAD was fit in. In a separate space (InceptionV3 features), three of the gains remain, though they are smaller.
+
+<figure class="neuron-figure" id="mono-fig">
+  <div class="nf-hbars" role="img" aria-label="Relative change of five monosemanticity scores from neurons to their PFAD experts: embedding similarity +40.3%, Mono +16.2%, Win Rate +9.0%, Clarity +7.2%, MS −0.6%.">
+    <div class="nf-hbar" title="Embedding similarity: +40.3%"><span class="nf-hbar-label">Embedding similarity</span><span class="nf-hbar-track" style="--z:10.00%"><i style="left:10.00%;width:80.60%"></i></span><span class="nf-hbar-value">+40.3%</span></div>
+    <div class="nf-hbar" title="Mono: +16.2%"><span class="nf-hbar-label">Mono</span><span class="nf-hbar-track" style="--z:10.00%"><i style="left:10.00%;width:32.40%"></i></span><span class="nf-hbar-value">+16.2%</span></div>
+    <div class="nf-hbar" title="Win Rate: +9.0%"><span class="nf-hbar-label">Win Rate</span><span class="nf-hbar-track" style="--z:10.00%"><i style="left:10.00%;width:18.00%"></i></span><span class="nf-hbar-value">+9.0%</span></div>
+    <div class="nf-hbar" title="Clarity: +7.2%"><span class="nf-hbar-label">Clarity</span><span class="nf-hbar-track" style="--z:10.00%"><i style="left:10.00%;width:14.40%"></i></span><span class="nf-hbar-value">+7.2%</span></div>
+    <div class="nf-hbar nf-neg" title="MS: −0.6%"><span class="nf-hbar-label">MS</span><span class="nf-hbar-track" style="--z:10.00%"><i style="left:8.80%;width:1.20%"></i></span><span class="nf-hbar-value">−0.6%</span></div>
+  </div>
+  <figcaption><strong>Figure 5.</strong> Change in five monosemanticity scores from the original neurons to their PFAD experts, measured in SigLIP2 space.</figcaption>
+</figure>
+
 ## Conclusion {#conclusion}
 
-The strongest images of a neuron are a small and biased sample of what it does. PFAD looks at the whole range of activations, splits the response into a few experts with example images and words, and sums up the result with EDR. The experts depend on the image encoder and on a few fitting choices, so read them as hypotheses to check against the images, not as final labels. For the details, the evaluation on synthetic and real neurons, and many more examples, read <a class="paper-link">the full paper on arXiv</a>.
+The strongest images of a neuron are a small and biased sample of what it does. PFAD looks at the whole range of activations, splits the response into a few experts with example images and words, and sums up the result with EDR. The experts depend on the image encoder and on a few fitting choices, so read them as hypotheses to check against the images, not as final labels. And because the gate uses the activation, PFAD describes a neuron on images you already have; it does not predict which expert a new image will use. For the details, the evaluation on synthetic and real neurons, and many more examples, read <a class="paper-link">the full paper on arXiv</a>.
 
 ## Notes
 
@@ -116,26 +161,26 @@ The direction in embedding space along which expert k’s estimate grows.
 Expert k’s baseline estimate.
 :::
 
-:::variable assignment Assigned expert k*(x)
-The expert whose estimate comes closest to the activation of x.
+:::variable assignment Gate h(x, y)
+Picks the expert whose estimate comes closest to the activation of x.
 :::
 
 :::variable tau Target fit τ
 PFAD stops adding experts once the held-out R² reaches it.
 :::
 
-:::variable similarity Similarity S
-How alike two experts are, weighted by how many images each takes.
+:::variable similarity Similarity S_π
+Usage-weighted similarity between expert representatives.
 :::
 
 :::variable usage Usage π
-The share of images assigned to expert k.
+The share of images the gate sends to expert k.
 :::
 
-:::variable representative Representative e
+:::variable representative Representative ê
 The normalized mean embedding of expert k’s top images.
 :::
 
-:::variable eigen Eigenvalues λ
-The eigenvalues of S, which sum to one.
+:::variable spectrum Spectrum p
+The eigenvalues of S_π, divided by their sum.
 :::

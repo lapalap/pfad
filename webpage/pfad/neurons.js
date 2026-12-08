@@ -372,6 +372,7 @@
       const names = (this.dataset.names || "").split(";").filter(Boolean);
       D.experts.forEach((e, k) => { e.label = names[k] || e.name; e.color = [TEAL, COPPER][k] || INK; });
       this.sp = sprite(this.dataset.src, D);
+      this.spRows = spriteRows(D, [...D.top, ...D.experts.flatMap(e => e.examples), ...(D.anchors || []).flat()].map(t => t.tile));
       const P = D.points;
       this.n = P.a.length;
       this.amax = Math.max(...P.a);
@@ -380,111 +381,96 @@
       this.threshold = 0;
       this.isolated = -1;
 
-      // left: the plane of the two expert directions; right: the neuron's distribution and one card per expert
-      const grid = el("div", "nf-pgrid"), left = el("div", "nf-pleft"), right = el("div", "nf-pright");
-      grid.append(left, right);
-      this.append(grid);
-      this.canvasStage = stage(left, "nf-plane", (c, w, h) => this.render(c, w, h));
-      this.canvasStage.canvas.setAttribute("role", "img");
-      const [a, b] = D.experts;
-      this.canvasStage.canvas.setAttribute("aria-label", `Images projected onto the plane of the ${a.label} and ${b.label} expert directions, ${Math.round(D.plane.angle)} degrees apart, colored by expert.`);
+      // same layout as the experts figure, mirrored: expert cards on the left, the plane and histogram on the right
       const bar = el("div", "nf-bar");
-      const wrap = el("label", "nf-slider");
+      const wrap = el("label", "nf-slider nf-kslider");
       const out = el("output", "", "0σ");
       const input = el("input");
       Object.assign(input, {type: "range", min: 0, max: Math.floor(this.amax - 1), step: .5, value: 0});
       input.oninput = () => { this.threshold = +input.value; out.textContent = `${input.value}σ`; this.redraw(); };
-      wrap.append("Show activations above ", input, out);
-      bar.append(wrap);
-      left.append(bar);
+      wrap.append("Activation above ", input, out);
+      const r2 = el("span", "nf-r2");
+      r2.append("held-out R² ", el("strong", "", D.val_r2.toFixed(2)), " · EDR ", el("strong", "", D.edr.toFixed(2)));
+      bar.append(wrap, r2);
+      const layout = el("div", "nf-layout nf-flip"), main = el("div", "nf-main"), side = el("div", "nf-side");
+      const stageWrap = el("div", "nf-stage"), hwrap = el("div", "nf-stage nf-hist-wrap"), topBox = el("div", "nf-topbox");
+      main.append(bar, stageWrap, hwrap, topBox);
+      const sideHead = el("div", "nf-side-head");
+      sideHead.append(el("span", "", "Experts"), el("small", "", "name · share of images · nearest vocabulary terms"));
+      const cards = el("div", "nf-cards");
+      const sideIn = el("div", "nf-side-in");
+      sideIn.append(sideHead, cards);
+      side.append(sideIn);
+      layout.append(side, main);
+      this.append(layout);
 
-      this.dens = [];
-      const target = el("div", "nf-card nf-pcard");
-      const th = el("div", "nf-card-head");
-      th.append(el("span", "nf-card-name", `${D.model} ${D.neuron}`), el("small", "", `top 5 of ${D.n_img} images`));
-      target.append(th);
-      this.dens.push(this.densityStage(target, D.top, D.density.all, null, INK));
-      const head = el("div", "nf-side-head");
-      head.append(el("span", "", "PFAD explanation"),
-        el("small", "", `${D.K} experts · EDR ${D.edr.toFixed(2)} · held-out R² ${D.val_r2.toFixed(2)}`));
-      right.append(target, head);
-      this.cards = D.experts.map((e, k) => {
-        const r = el("div", "nf-card nf-pcard");
-        r.style.setProperty("--c", e.color);
-        const hd = el("button", "nf-card-head");
-        hd.type = "button"; hd.setAttribute("aria-pressed", "false"); hd.title = "Show this expert alone";
-        hd.append(el("span", "nf-card-name", e.label), el("small", "", `${Math.round(100 * e.share)}% of images`));
-        hd.onclick = () => this.isolate(k);
-        r.append(hd);
-        const v = el("div", "nf-terms");
-        v.append(el("span", "nf-terms-label", "vocabulary"), e.texts.map(t => t[0]).join(" · "));
-        r.append(v);
-        this.dens.push(this.densityStage(r, e.examples, D.density.experts[k], D.density.all, e.color, k === D.experts.length - 1));
-        right.append(r);
-        return r;
-      });
+      this.canvasStage = stage(stageWrap, "nf-plane", (c, w, h) => this.render(c, w, h));
+      this.canvasStage.canvas.setAttribute("role", "img");
+      const [a, b] = D.experts;
+      this.canvasStage.canvas.setAttribute("aria-label", `Images projected onto the plane of the ${a.label} and ${b.label} expert directions, ${Math.round(D.plane.angle)} degrees apart, colored by expert.`);
+      this.histView = stage(hwrap, "nf-hist", (c, w, h) => this.renderHist(c, w, h));
+      this.histView.canvas.setAttribute("role", "img");
+      this.histView.canvas.setAttribute("aria-label", "Histogram of the neuron's activation over all training images on a log scale; each bar is split by the experts its images are assigned to.");
       await this.sp.ready;
+      this.rows = D.experts.map((e, k) => this.card(e.label, `${Math.round(100 * e.share)}%`, e.texts.map(t => t[0]),
+        e.examples, e.color, () => this.isolate(k)));
+      cards.replaceChildren(...this.rows);
+      topBox.append(this.card("Highest activations", "", null, D.top, null));
       this.redraw();
     }
+    card(...args) { return Umap3d.prototype.card.apply(this, args); }
     isolate(k) {
       this.isolated = this.isolated === k ? -1 : k;
-      this.cards.forEach((r, j) => {
+      this.rows.forEach((r, j) => {
         r.classList.toggle("nf-dim", this.isolated >= 0 && j !== this.isolated);
-        r.querySelector("button").setAttribute("aria-pressed", String(j === this.isolated));
+        r.querySelector("button")?.setAttribute("aria-pressed", String(j === this.isolated));
       });
       this.redraw();
     }
-    redraw() { this.canvasStage.draw(); this.dens.forEach(s => s.draw()); }
-    // Example images over a smoothed activation density (log10(1 + count)), each image tied to its activation.
-    densityStage(parent, items, curve, base, color, ticks = false) {
-      const D = this.data, De = D.density;
-      const s = stage(parent, "nf-dens", (c, w, h) => {
-        const n = items.length, gap = w < 360 ? 4 : 7;
-        const img = Math.min(58, (w - (n - 1) * gap) / n);
-        const l = 4, r = 4, pt = img + 34, pb = h - (ticks ? 26 : 6);
-        const xs = v => l + (v - De.xlim[0]) / (De.xlim[1] - De.xlim[0]) * (w - l - r);
-        const ys = v => pb - v / De.ylim[1] * (pb - pt);
-        const c0 = De.c[0], dc = De.c[1] - De.c[0];
-        const at = (arr, v) => {
-          const f = clamp((v - c0) / dc, 0, arr.length - 1), i = Math.floor(f), t = f - i;
-          return arr[i] + (arr[Math.min(i + 1, arr.length - 1)] - arr[i]) * t;
-        };
-        const path = arr => { c.beginPath(); arr.forEach((v, i) => { const x = xs(De.c[i]), y = ys(v); i ? c.lineTo(x, y) : c.moveTo(x, y); }); };
-        c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
-        c.beginPath(); c.moveTo(l, pb + .5); c.lineTo(w - r, pb + .5); c.stroke();
-        if (base) { path(base); c.strokeStyle = GREY; c.lineWidth = 1.2; c.setLineDash([4, 3]); c.stroke(); c.setLineDash([]); }
-        path(curve); c.lineTo(xs(De.c[De.c.length - 1]), pb); c.lineTo(xs(De.c[0]), pb); c.closePath();
-        c.globalAlpha = .14; c.fillStyle = color; c.fill();
-        path(curve); c.globalAlpha = 1; c.strokeStyle = color; c.lineWidth = 1.8; c.stroke();
-        if (this.threshold > 0) {
-          const tx = xs(this.threshold);
-          c.globalAlpha = .7; c.fillStyle = "#fff"; c.fillRect(l, pt - 4, tx - l, pb - pt + 4);
-          c.globalAlpha = 1; c.strokeStyle = INK; c.lineWidth = 1; c.setLineDash([3, 3]);
-          c.beginPath(); c.moveTo(tx, pt - 4); c.lineTo(tx, pb); c.stroke(); c.setLineDash([]);
-        }
-        const font = c.font;
-        c.font = font.replace(/[\d.]+px/, v => `${parseFloat(v) - 2}px`);
-        if (ticks) {
-          c.fillStyle = MUTED; c.textBaseline = "top"; c.textAlign = "center";
-          for (let v = 0; v <= De.xlim[1]; v += 2) { c.textAlign = v ? "center" : "left"; c.fillText(fmt(v).replace(".0", ""), xs(v) - (v ? 0 : 1), pb + 5); }
-        }
-        const step = (w - img) / Math.max(n - 1, 1);
-        items.forEach((t, j) => {
-          const ix = j * step, px = xs(t.x), py = ys(at(curve, t.x));
-          c.globalAlpha = .6; c.strokeStyle = color; c.lineWidth = 1;
-          c.beginPath(); c.moveTo(ix + img / 2, img + 18); c.lineTo(px, py); c.stroke();
-          dot(c, px, py, 2.8, color, 1);
-          c.globalAlpha = t.x < this.threshold ? .35 : 1;
-          drawTile(c, this.sp, t.tile, ix, 0, img);
-          c.globalAlpha = 1; c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
-          c.fillText(fmt(t.x), ix + img / 2, img + 3);
+    redraw() { this.canvasStage.draw(); this.histView.draw(); }
+    // Activation distribution of all training images (log count); each bar is split by the experts of its images.
+    renderHist(c, w, h) {
+      const D = this.data, Hd = D.hist, n = Hd.n, nb = n.length;
+      const L = 48, R = 8, T = 18, B = 24, pw = w - L - R, ph = h - T - B;
+      const x0 = Hd.lo, x1 = Hd.lo + nb * Hd.w;
+      const X = v => L + (v - x0) / (x1 - x0) * pw;
+      const top = Math.log10(Math.max(...n) + 1);
+      const Y = cnt => T + ph - Math.log10(cnt + 1) / top * ph;
+      c.lineWidth = 1; c.strokeStyle = LINE; c.fillStyle = MUTED; c.textAlign = "right"; c.textBaseline = "middle";
+      const cnt = v => v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v);
+      for (let e = 0; 10 ** e <= Math.max(...n); e += 2) {
+        const y = Y(10 ** e);
+        c.beginPath(); c.moveTo(L, y); c.lineTo(w - R, y); c.stroke();
+        c.fillText(cnt(10 ** e), L - 6, y);
+      }
+      c.textBaseline = "alphabetic";
+      c.fillText(w < 560 ? "images, log scale" : "images per 0.25σ bin, log scale", w - R, T - 6);
+      const bw = pw / nb;
+      for (let b = 0; b < nb; b++) {
+        const tot = n[b];
+        if (!tot) continue;
+        const colH = T + ph - Y(tot);
+        let yb = T + ph;
+        D.experts.forEach((e, k) => {
+          const v = Hd.experts[k][b];
+          if (!v) return;
+          const hh = colH * v / tot;
+          const on = (this.isolated < 0 || this.isolated === k) && (b + 1) * Hd.w + x0 > this.threshold;
+          c.fillStyle = on ? e.color : "#e6e2de";
+          c.fillRect(L + b * bw + .5, yb - hh, Math.max(bw - 1, .5), hh);
+          yb -= hh;
         });
-        c.font = font;
-      });
-      s.canvas.setAttribute("role", "img");
-      s.canvas.setAttribute("aria-label", `Example images above the distribution of activations, on a log scale.`);
-      s.canvas.style.height = ticks ? "9.6rem" : "8.4rem";
-      return s;
+      }
+      if (this.threshold > 0) {
+        const xs = X(this.threshold);
+        c.strokeStyle = INK; c.setLineDash([3, 3]);
+        c.beginPath(); c.moveTo(xs, T); c.lineTo(xs, T + ph); c.stroke();
+        c.setLineDash([]);
+        c.fillStyle = MUTED; c.textAlign = "left";
+        c.fillText(`plane: above ${this.threshold}σ`, xs + 4, T - 6);
+      }
+      c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
+      for (let v = Math.ceil(x0 / 2) * 2; v <= x1; v += 2) c.fillText(`${v}σ`, X(v), T + ph + 5);
     }
     visible(i) {
       const P = this.data.points;
@@ -620,7 +606,7 @@
     update() {
       this.syncs.forEach(f => f());
       this.r = this.compute();
-      this.result.replaceChildren("EDR = exp(entropy of the eigenvalues) = ", el("strong", "", this.r.edr.toFixed(2)));
+      this.result.replaceChildren("EDR = exp(entropy of p) = ", el("strong", "", this.r.edr.toFixed(2)));
       this.geo.draw(); this.mat.draw(); this.spec.draw();
     }
     drawGeo(c, w, h) {
@@ -663,7 +649,7 @@
         c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "bottom";
         c.fillText(l.toFixed(2), x + bw / 2, base - hh - 3);
         c.fillStyle = MUTED; c.textBaseline = "top";
-        c.fillText(`λ${j ? "₂" : "₁"}`, x + bw / 2, base + 4);
+        c.fillText(`p${j ? "₂" : "₁"}`, x + bw / 2, base + 4);
       });
       c.strokeStyle = LINE; c.beginPath(); c.moveTo(w * .08, base); c.lineTo(w * .92, base); c.stroke();
     }

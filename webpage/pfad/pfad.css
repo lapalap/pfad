@@ -46,7 +46,7 @@ section.example > h2 { flex-wrap: wrap; row-gap: .15rem; }
 section.example > h2::before { content: "Example"; flex-basis: 100%; margin: 0 0 .2rem; color: var(--accent); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .nf-stage { position: relative; }
 .nf-stage canvas { display: block; width: 100%; touch-action: pan-y; }
-pfad-plane canvas { aspect-ratio: 1.3; }
+pfad-plane canvas.nf-plane { aspect-ratio: 1.3; }
 .nf-square { aspect-ratio: 1; }
 pfad-method .nf-square { cursor: crosshair; }
 .nf-panes { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: .6rem 0 0; }
@@ -76,7 +76,7 @@ pfad-method .nf-square { cursor: crosshair; }
 .nf-kslider input { width: 8rem; }
 pfad-umap3d canvas { aspect-ratio: 1.5; cursor: grab; }
 pfad-umap3d canvas:active { cursor: grabbing; }
-pfad-umap3d canvas.nf-hist { aspect-ratio: 3.4; cursor: default; }
+pfad-umap3d canvas.nf-hist, pfad-plane canvas.nf-hist { aspect-ratio: 3.4; cursor: default; }
 .nf-hist-wrap { margin: .3rem 0 0; }
 pfad-umap3d .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
 .nf-stage canvas:focus-visible { outline: 1px solid var(--accent); }
@@ -133,7 +133,8 @@ figure.nf-wide > figcaption { max-width: 660px; margin-left: auto; margin-right:
 }
 .specimens.nf-wide { --fw-max: 1000px; }
 @media (max-width: 620px) {
-  pfad-plane canvas { aspect-ratio: 1; }
+  pfad-plane canvas.nf-plane { aspect-ratio: 1; }
+  pfad-plane canvas.nf-hist { aspect-ratio: 2.2; }
   pfad-umap3d canvas { aspect-ratio: 1.15; }
   pfad-umap3d canvas.nf-hist { aspect-ratio: 2.2; }
   .nf-panes { gap: .5rem; }
@@ -143,19 +144,34 @@ figure.nf-wide > figcaption { max-width: 660px; margin-left: auto; margin-right:
   .nf-readout { flex-wrap: wrap; }
   .nf-panes .nf-square { aspect-ratio: 1; }
 }
-/* pfad-plane: the plane of the two expert directions on the left, the neuron and its experts on the right */
+/* pfad-plane: same layout as pfad-umap3d, mirrored (expert cards on the left) */
 pfad-plane { container-type: inline-size; }
-pfad-plane canvas.nf-plane { aspect-ratio: 1.08; }
-pfad-plane canvas.nf-dens { aspect-ratio: auto; }
-.nf-pright .nf-side-head { margin: .9rem 0 .5rem; }
-.nf-pcard + .nf-pcard { margin-top: .7rem; }
-.nf-pcard .nf-dens { margin-top: .35rem; }
-.nf-pleft .nf-bar { justify-content: center; }
-.nf-pright { margin-top: 1.2rem; }
-@container (min-width: 760px) {
-  .nf-pgrid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 2rem; align-items: center; }
-  .nf-pright { margin-top: 0; }
-}
-/* KaTeX layout boxes (stacked rows, radicals) can cover symbols; let hovers reach every annotated symbol */
-.katex .vlist, .katex svg { pointer-events: none; }
-.katex [data-variable], .katex [data-variable] .vlist { pointer-events: auto; }
+pfad-plane .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
+@container (min-width: 760px) { .nf-layout.nf-flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); } }
+section.example + section.example { margin-top: 3.2rem; }
+/* evaluation: CoSy table and the monosemanticity bar chart */
+figure.nf-table { margin: 1.6rem auto 1.8rem; }
+figure.nf-table > figcaption { max-width: 660px; margin: 0 auto .35rem; text-align: center; }
+.nf-table table { margin: 0; }
+.nf-table-scroll { overflow-x: auto; }
+.nf-table table { width: max-content; min-width: 100%; table-layout: auto; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.nf-table th, .nf-table td { padding: .28rem .45rem; text-align: center; white-space: nowrap; }
+.nf-table thead tr:first-child th { color: var(--muted); font-weight: normal; font-size: .76rem; padding-bottom: 0; }
+.nf-table thead tr:last-child th { border-bottom: 1px solid var(--ink); font-weight: 600; }
+.nf-table thead tr:last-child th:first-child, .nf-table tbody th { text-align: left; }
+.nf-table tbody th { font-weight: 600; }
+.nf-table tbody tr:nth-child(2n) td, .nf-table tbody tr:nth-child(2n) { border-bottom: 1px solid var(--line); }
+.nf-table td small { margin-left: .12rem; color: var(--muted); font-size: .7rem; }
+.nf-table td.nf-metric { color: var(--muted); font-size: .76rem; }
+.nf-table tr.nf-ours { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.nf-table strong { font-weight: 700; }
+.nf-hbars { display: grid; gap: .5rem; max-width: 34rem; margin: 0 auto; font-size: .86rem; }
+.nf-hbar { display: grid; grid-template-columns: 9.5rem 1fr 3.4rem; align-items: center; gap: .7rem; }
+.nf-hbar-label { text-align: right; color: var(--ink); }
+.nf-hbar-value { font-variant-numeric: tabular-nums; color: var(--ink); }
+.nf-hbar-track { position: relative; height: 1.05rem; }
+.nf-hbar-track::before { content: ""; position: absolute; left: var(--z); top: -.25rem; bottom: -.25rem; border-left: 1px solid var(--muted); }
+.nf-hbar-track i { position: absolute; top: 0; bottom: 0; background: #357981; border-radius: 0 4px 4px 0; }
+.nf-hbar.nf-neg .nf-hbar-track i { background: #b36332; border-radius: 4px 0 0 4px; }
+.nf-hbar:hover .nf-hbar-track i { filter: brightness(1.12); }
+@media (max-width: 620px) { .nf-hbar { grid-template-columns: 7.2rem 1fr 3rem; gap: .45rem; } .nf-hbars { font-size: .8rem; } }
