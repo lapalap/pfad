@@ -1,24 +1,21 @@
 (() => {
-  // A fixed cloud of points that looks unstructured. Two collimated lights sweep in from oblique angles;
-  // when a light lines up with the direction one group of points varies least along, that group's shadow
-  // snaps into a silhouette on the wall (a vehicle, then a dog). Those points then take the light's colour.
-  // An illustration of PFAD: each light stands in for one expert's direction in the embedding space.
-  // The space is round: a pale floor disc with concentric rings and no walls. The scene has no text; it loops
-  // slowly and can be turned by dragging or with the arrow keys.
+  // Two directions through a fixed cloud reveal its vehicle and dog silhouettes.
   const TAU = 2 * Math.PI;
-  const ink = "#49423d", amber = "#b36332", teal = "#357981", line = "#d5d0cc", wash = "#f8f7f5";
-  const deepAmber = "#93491f", deepTeal = "#27626a";
-  const WALL = 112;          // walls sit at x = WALL (dog) and y = WALL (vehicle)
-  const FRONT = -96;         // the floor and walls extend to here
+  const ink = "#465057", blue = "#4e6f9e", rose = "#a4506a";
+  const guide = "#c9c7bc", floor = "#faf9f5";
+  const DOT_RADIUS = 1;      // CSS pixels, at every viewing angle
+  const WALL = 154;          // projection planes sit at x = WALL (dog) and y = WALL (vehicle)
+  const SCREEN_EDGE = 96;    // half-width of each projection plane
   const HEIGHT = 92;         // wall height
   const SPREAD = 46;         // depth spread of each group along its light
-  const START_ANGLE = 0.62;  // lights start this far (radians) from the revealing direction
-  const LAMP = 150;          // lamp distance from the centre of the cloud
+  const START_ANGLE = 0.34;  // lights start this far (radians) from the revealing direction
+  const LAMP = 162;          // lamp distance from the centre of the cloud
+  const LAMP_HEIGHT = 42;
   const CELL = 2.0;          // shadow raster cell (world units)
   const END = 12.6;           // both shadows revealed
   const FADE = [16.5, 18.5];  // lights fade and colours return before the next loop
   const LOOP = 19.5;
-  const RINGS = [48, 80, 112];  // floor rings (the space is round, not a room)
+  const RINGS = [28, 56, 84, 112];
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (time, start, end) => {
@@ -61,68 +58,40 @@
       }
     }
     const points = [];
-    const add = (x, y, z, group) => points.push({x, y, z, group, size: .55 + random() * .7, band: Math.floor(random() * 4)});
-    for (let i = 0; i < 3400; i++) { const [u, z] = inside(inCar, [1, 159, 32, 96], 96, 1.1); add(u, depth(), z, 0); }
-    for (let i = 0; i < 3400; i++) { const [u, z] = inside((x, y) => has(dog, x, y), [4, 155, 20, 93], 93, 1); add(depth(), -u, z, 1); }
-    for (let i = 0; i < 520; i++) add(normal() * 46, normal() * 46, 6 + random() * 62, 2);
-    // a few larger nodes per group, each joined by hairlines to its two nearest nodes
-    const nodes = [], links = [];
-    for (let g = 0; g < 3; g++) {
-      const members = points.filter(p => p.group === g);
-      const pick = Array.from({length: g === 2 ? 10 : 22}, () => members[Math.floor(random() * members.length)]);
-      pick.forEach(p => { p.node = .9 + random() * 1.6; nodes.push(p); });
-      pick.forEach(p => {
-        const near = pick.filter(q => q !== p)
-          .sort((a, b) => dist2(p, a) - dist2(p, b)).slice(0, 2);
-        near.forEach(q => { if (!links.some(([a, b]) => a === q && b === p)) links.push([p, q]); });
-      });
+    const add = (x, y, z, group) => points.push({x, y, z, group});
+    for (let i = 0; i < 3400; i++) {
+      const [u, z] = inside(inCar, [1, 159, 32, 96], 96, 1.1);
+      add(u, depth(), z, 0);
     }
-    return {points, nodes, links};
+    for (let i = 0; i < 3400; i++) {
+      const [u, z] = inside((x, y) => has(dog, x, y), [4, 155, 20, 93], 93, 1);
+      add(depth(), -u, z, 1);
+    }
+    for (let i = 0; i < 520; i++) add(normal() * 46, normal() * 46, 6 + random() * 62, 2);
+    return points;
   }
-  const dist2 = (p, q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2;
 
-  // Shadows are rasterised: count the points falling in each cell of the wall, blur lightly, and map density to
-  // opacity with a soft threshold. A misaligned light spreads each group thin (a pale smear); an aligned one
-  // stacks it into a solid silhouette.
-  function makeShadow(range, color) {
+  // Sample the projected density on a grid. Dense regions form a stippled silhouette.
+  function makeShadow(range) {
     const cols = Math.ceil((range[1] - range[0]) / CELL), rows = Math.ceil(HEIGHT / CELL);
-    const canvas = document.createElement("canvas");
-    canvas.width = cols; canvas.height = rows;
-    const c = canvas.getContext("2d");
-    const image = c.createImageData(cols, rows);
     const count = new Float32Array(cols * rows), tmp = new Float32Array(cols * rows);
-    const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
     function accumulate(us, zs) {
       count.fill(0);
       for (let i = 0; i < us.length; i++) {
         const col = Math.floor((us[i] - range[0]) / CELL), row = rows - 1 - Math.floor(zs[i] / CELL);
         if (col >= 0 && col < cols && row >= 0 && row < rows) count[row * cols + col] += 1;
       }
-      for (let pass = 0; pass < 3; pass++) {          // separable 3-tap blur, three passes
-        for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-          const i = r * cols + q;
-          tmp[i] = (count[i] * 2 + (q > 0 ? count[i - 1] : 0) + (q < cols - 1 ? count[i + 1] : 0)) / 4;
-        }
-        for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-          const i = r * cols + q;
-          count[i] = (tmp[i] * 2 + (r > 0 ? tmp[i - cols] : 0) + (r < rows - 1 ? tmp[i + cols] : 0)) / 4;
-        }
+      for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+        const i = r * cols + q;
+        tmp[i] = (count[i] * 2 + (q > 0 ? count[i - 1] : 0) + (q < cols - 1 ? count[i + 1] : 0)) / 4;
+      }
+      for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+        const i = r * cols + q;
+        count[i] = (tmp[i] * 2 + (r > 0 ? tmp[i - cols] : 0) + (r < rows - 1 ? tmp[i + cols] : 0)) / 4;
       }
       return count;
     }
-    return {
-      cols, rows, canvas, accumulate,
-      paint(reference) {
-        const d = image.data;
-        for (let i = 0; i < count.length; i++) {
-          const x = count[i] / reference;
-          const solid = clamp((x - .30) / .34, 0, 1);
-          const a = .62 * solid * solid * (3 - 2 * solid) + .10 * Math.min(x / .30, 1);
-          d[4 * i] = rgb[0]; d[4 * i + 1] = rgb[1]; d[4 * i + 2] = rgb[2]; d[4 * i + 3] = 255 * a;
-        }
-        c.putImageData(image, 0, 0);
-      },
-    };
+    return {cols, rows, accumulate};
   }
 
   class Projection extends HTMLElement {
@@ -131,41 +100,44 @@
       const canvas = document.createElement("canvas");
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", "A cloud of grey points that looks random floats above a round floor. A copper light sweeps toward one wall until the cloud's shadow there becomes a vehicle, and the points that formed it turn copper. A teal light then does the same on the other wall, revealing a dog. The scene loops. Drag or use the arrow keys to turn it; Space pauses.");
+      canvas.setAttribute("aria-label", "A cloud of gray points floats above concentric rings. A blue light reveals a car. Once the car is fully visible, a rose light turns on and reveals a dog. The scene loops. Drag or use the arrow keys to rotate the scene freely. Press Space to pause.");
       this.append(canvas);
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const {points, nodes, links} = makeCloud();
-      const groups = [0, 1, 2].map(g => [0, 1, 2, 3].map(b => points.filter(p => p.group === g && p.band === b)));
-      const us = new Float32Array(points.length), zs = Float32Array.from(points, p => p.z);
+      const points = makeCloud();
+      const groups = [0, 1, 2].map(g => points.filter(p => p.group === g));
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
       let time = reduced.matches ? END : 0, clock = 0, paused = false;
-      let yaw = Math.PI / 4, pitch = .3, userYaw = 0, userPitch = 0, targetYaw = 0, targetPitch = 0;
-      let drag = null, frame = 0, last = null, visible = false;
+      let yaw = Math.PI / 4, pitch = .35, targetYaw = yaw, targetPitch = pitch, orbiting = true;
+      let drag = null, frame = 0, last = null, visible = false, dpr = 1;
 
       function view() {
-        const a = yaw + userYaw + .16 * Math.sin(clock * .21), e = clamp(pitch + userPitch, .12, .55);
-        const v = [Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), -Math.sin(e)];
-        const n = Math.hypot(v[0], v[1]);
-        const r = [v[1] / n, -v[0] / n, 0];
-        const u = [r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]];
-        return (x, y, z) => [x * r[0] + y * r[1] + z * r[2], -(x * u[0] + y * u[1] + z * u[2])];
+        const a = yaw + .16 * Math.sin(clock * .21);
+        const sinYaw = Math.sin(a), cosYaw = Math.cos(a);
+        const sinPitch = Math.sin(pitch), cosPitch = Math.cos(pitch);
+        return (x, y, z) => [x * sinYaw - y * cosYaw, -(sinPitch * (x * cosYaw + y * sinYaw) + z * cosPitch)];
       }
 
-      // Light k travels along d = (sin φ, cos φ, 0) toward the wall y = WALL (k = 0, vehicle) or, with x and y
-      // swapped, toward x = WALL (k = 1, dog). Its shadow coordinate on the wall is across + (WALL - along)·tan φ.
       const lights = [
-        {color: amber, deep: deepAmber, on: [1.9, 2.7], sweep: [2.7, 6.0], tint: [5.6, 6.9]},
-        {color: teal, deep: deepTeal, on: [6.8, 7.6], sweep: [7.6, 10.9], tint: [10.5, 11.8]},
+        {color: blue, shadow: "#345684", on: [.55, 1.6], sweep: [.55, 4.7], tint: [1.2, 4.7]},
+        {color: rose, shadow: "#84334f", on: [5.8, 6.85], sweep: [5.8, 9.95], tint: [6.45, 9.95]},
       ];
       const coords = (k, p) => k === 0 ? [p.x, p.y] : [-p.y, p.x];         // [across, along] for light k
       const toWorld = (k, across, along, z) => k === 0 ? [across, along, z] : [along, -across, z];
       lights.forEach((L, k) => {
-        L.range = k === 0 ? [FRONT, WALL] : [-WALL, -FRONT];
-        L.raster = makeShadow(L.range, L.deep);
-        points.forEach((p, i) => { us[i] = coords(k, p)[0]; });
-        const aligned = L.raster.accumulate(us, zs);
+        L.range = [-SCREEN_EDGE, SCREEN_EDGE];
+        L.raster = makeShadow(L.range);
+        const sample = groups[k];
+        const across = Float32Array.from(sample, p => coords(k, p)[0]);
+        const travel = Float32Array.from(sample, p => WALL - coords(k, p)[1]);
+        const zs = Float32Array.from(sample, p => p.z);
+        const us = new Float32Array(sample.length);
+        L.project = slope => {
+          for (let i = 0; i < us.length; i++) us[i] = across[i] + travel[i] * slope;
+          return L.raster.accumulate(us, zs);
+        };
+        const aligned = L.aligned = L.project(0).slice();
         const filled = Array.from(aligned).filter(v => v > 0).sort((a, b) => a - b);
         L.reference = filled[Math.floor(.85 * filled.length)];
       });
@@ -175,124 +147,114 @@
         if (!w || !h) return;
         const P = view();
         const R = RINGS[RINGS.length - 1];
-        const corners = [...Array.from({length: 16}, (_, q) => [R * Math.cos(q * TAU / 16), R * Math.sin(q * TAU / 16), 0]),
-          [FRONT, WALL, 0], [WALL, WALL, 0], [WALL, FRONT, 0],
-          [FRONT, WALL, HEIGHT], [WALL, WALL, HEIGHT], [WALL, FRONT, HEIGHT],
-          [0, -LAMP, 43], [-LAMP, 0, 43]].map(c => P(...c));
+        const corners = Array.from({length: 16}, (_, q) => P(R * Math.cos(q * TAU / 16), R * Math.sin(q * TAU / 16), 0));
+        lights.forEach((_, k) => {
+          for (const across of [-SCREEN_EDGE, SCREEN_EDGE]) {
+            for (const z of [0, HEIGHT]) corners.push(P(...toWorld(k, across, WALL, z)));
+          }
+          for (const phi of [0, START_ANGLE]) {
+            corners.push(P(...toWorld(k, -LAMP * Math.tan(phi), -LAMP, LAMP_HEIGHT)));
+          }
+        });
         const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
         const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
-        const scale = Math.min(w / (bw * 1.04), h / (bh * 1.08));
+        const scale = Math.min(w / (bw * 1.09), h / (bh * 1.08));
         const ox = w / 2 - scale * (Math.max(...xs) + Math.min(...xs)) / 2;
         const oy = h / 2 - scale * (Math.max(...ys) + Math.min(...ys)) / 2;
         ctx.resetTransform();
         ctx.clearRect(0, 0, w, h);
         ctx.setTransform(scale, 0, 0, scale, ox, oy);
-        const poly = (pts, fill, stroke) => {
-          ctx.beginPath();
-          pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-          ctx.closePath();
-          if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-          if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = .5 / scale * devicePixelRatio; ctx.stroke(); }
+        const pixel = dpr / scale;
+        const radius = DOT_RADIUS * pixel;
+        const dot = (path, [x, y]) => {
+          path.moveTo(x + radius, y);
+          path.arc(x, y, radius, 0, TAU);
         };
 
-        // the space: a soft round floor with a few concentric rings, no box. The two shadow screens stay invisible;
-        // only the shadows themselves appear on them.
         const out = 1 - ease(time, ...FADE);
-        const ring = (r, z = 0) => Array.from({length: 97}, (_, q) => P(r * Math.cos(q * TAU / 96), r * Math.sin(q * TAU / 96), z));
-        ctx.globalAlpha = 1;
-        poly(ring(RINGS[RINGS.length - 1]), wash, null);
-        ctx.lineWidth = .45 / scale * devicePixelRatio;
-        ctx.strokeStyle = line;
-        RINGS.forEach((r, q) => {
-          ctx.globalAlpha = .45 + .25 * q / (RINGS.length - 1);
+        const onFloor = (r, angle) => P(r * Math.cos(angle), r * Math.sin(angle), 0);
+        const ring = r => {
           ctx.beginPath();
-          ring(r).forEach((pt, n) => n ? ctx.lineTo(...pt) : ctx.moveTo(...pt));
+          ctx.moveTo(...onFloor(r, 0));
+          for (let step = 1; step < 96; step++) ctx.lineTo(...onFloor(r, step * TAU / 96));
+          ctx.closePath();
+        };
+
+        // Fine rings and perimeter ticks anchor the cloud as the view rotates.
+        ctx.globalAlpha = 1;
+        ring(R);
+        ctx.fillStyle = floor;
+        ctx.fill();
+        ctx.lineWidth = .7 * pixel;
+        ctx.strokeStyle = guide;
+        RINGS.forEach(r => {
+          ctx.globalAlpha = r === R ? .88 : .7;
+          ring(r);
           ctx.stroke();
         });
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = .85;
+        ctx.beginPath();
+        for (let tick = 0; tick < 48; tick++) {
+          const angle = tick * TAU / 48;
+          const length = tick % 6 === 0 ? 6 : 2.5;
+          ctx.moveTo(...onFloor(R - length, angle));
+          ctx.lineTo(...onFloor(R, angle));
+        }
+        ctx.stroke();
 
-        // shadows and beams
+        const lamps = [];
         lights.forEach((L, k) => {
           const power = ease(time, ...L.on) * out;
           if (!power) return;
-          const phi = START_ANGLE * (1 - ease(time, ...L.sweep));
-          const tan = Math.tan(phi), dir = [Math.sin(phi), Math.cos(phi)];
-          // the wall in its own coordinates: across axis and height
-          const O = P(...toWorld(k, 0, WALL, 0)), A = P(...toWorld(k, 1, WALL, 0)), Z = P(...toWorld(k, 0, WALL, 1));
-          ctx.save();
-          ctx.transform(A[0] - O[0], A[1] - O[1], Z[0] - O[0], Z[1] - O[1], O[0], O[1]);
-          ctx.beginPath();
-          ctx.rect(k === 0 ? FRONT : -WALL, 0, WALL - FRONT, HEIGHT);
-          ctx.clip();
-          points.forEach((p, i) => { const [across, along] = coords(k, p); us[i] = across + (WALL - along) * tan; });
-          L.raster.accumulate(us, zs);
-          L.raster.paint(L.reference);
-          ctx.save();
-          ctx.scale(1, -1);
-          ctx.imageSmoothingEnabled = true;
-          ctx.globalAlpha = power;
-          ctx.drawImage(L.raster.canvas, L.range[0], -HEIGHT, L.raster.cols * CELL, L.raster.rows * CELL);
-          ctx.restore();
-          ctx.restore();
-
-          // the beam: a soft wedge in the horizontal plane through the lamp, widening toward the wall
-          const lampAt = (dist, across) => toWorld(k, -dist * dir[0] + across * dir[1], -dist * dir[1] - across * dir[0], 43);
-          const lamp = P(...lampAt(LAMP, 0));
-          const reach = (WALL + 0) / Math.max(dir[1], .2);       // distance from the cloud centre to the wall
-          const wedge = [P(...lampAt(LAMP, -3)), P(...lampAt(LAMP, 3)), P(...lampAt(-reach, 70)), P(...lampAt(-reach, -70))];
-          const wallMid = P(...lampAt(-reach, 0));
-          const g = ctx.createLinearGradient(lamp[0], lamp[1], wallMid[0], wallMid[1]);
-          g.addColorStop(0, L.color + "40");
-          g.addColorStop(.55, L.color + "14");
-          g.addColorStop(1, L.color + "00");
-          ctx.globalAlpha = power;
-          poly(wedge, g, null);
-          L.lamp = lamp;
-          L.power = power;
-        });
-
-        // the cloud: fine dots, a sparse web of hairlines, and a few larger translucent nodes
-        const tintOf = g => lights[g] ? ease(time, ...lights[g].tint) * out : 0;
-        const colorOf = g => lights[g] ? mixColor(ink, lights[g].color, tintOf(g)) : ink;
-        ctx.lineWidth = .45 / scale * devicePixelRatio;
-        ctx.beginPath();
-        for (const [p, q] of links) { ctx.moveTo(...P(p.x, p.y, p.z)); ctx.lineTo(...P(q.x, q.y, q.z)); }
-        ctx.strokeStyle = "#9b948f";
-        ctx.globalAlpha = .35;
-        ctx.stroke();
-        groups.forEach((bands, g) => {
-          const L = lights[g], tint = tintOf(g);
-          ctx.fillStyle = colorOf(g);
-          bands.forEach((group, band) => {
-            ctx.beginPath();
-            for (const p of group) {
-              const [sx, sy] = P(p.x, p.y, p.z), r = p.size * .55;
-              ctx.moveTo(sx + r, sy);
-              ctx.arc(sx, sy, r, 0, TAU);
+          const alignment = ease(time, ...L.sweep);
+          const phi = START_ANGLE * (1 - alignment);
+          const sourceU = -LAMP * Math.tan(phi);
+          const lamp = P(...toWorld(k, sourceU, -LAMP, LAMP_HEIGHT));
+          lamps.push({position: lamp, color: L.color, opacity: power});
+          const {cols, rows} = L.raster;
+          const density = alignment === 1 ? L.aligned : L.project(Math.tan(phi));
+          const soft = new Path2D(), solid = new Path2D();
+          for (let row = 0; row < rows; row++) {
+            for (let col = 0; col < cols; col++) {
+              const strength = density[row * cols + col] / L.reference;
+              if (strength < .43) continue;
+              const across = L.range[0] + (col + .5) * CELL;
+              const z = (rows - row - .5) * CELL;
+              dot(strength >= .61 ? solid : soft, P(...toWorld(k, across, WALL, z)));
             }
-            ctx.globalAlpha = (.24 + .12 * band) * (L ? mix(1, 1.35, tint) : mix(1, .75, ease(time, 11, 12.5) * out));
-            ctx.fill();
-          });
+          }
+          ctx.fillStyle = L.shadow;
+          ctx.globalAlpha = .38 * power;
+          ctx.fill(soft);
+          ctx.globalAlpha = power;
+          ctx.fill(solid);
         });
-        for (const p of nodes) {
-          const [sx, sy] = P(p.x, p.y, p.z), color = colorOf(p.group), tint = tintOf(p.group);
-          ctx.fillStyle = color;
-          ctx.globalAlpha = .1 + .12 * tint;
-          ctx.beginPath(); ctx.arc(sx, sy, p.node * 2.6, 0, TAU); ctx.fill();
-          ctx.globalAlpha = .75;
-          ctx.beginPath(); ctx.arc(sx, sy, p.node * .7, 0, TAU); ctx.fill();
-        }
 
-        // lamps
-        lights.forEach(L => {
-          if (!L.power) return;
-          const [x, y] = L.lamp;
-          ctx.globalAlpha = L.power * .16;
-          ctx.fillStyle = L.color;
-          ctx.beginPath(); ctx.arc(x, y, 7, 0, TAU); ctx.fill();
-          ctx.globalAlpha = L.power;
-          ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
+        groups.forEach((group, index) => {
+          const light = lights[index];
+          const tint = light ? ease(time, ...light.tint) * out : 0;
+          const path = new Path2D();
+          for (const p of group) dot(path, P(p.x, p.y, p.z));
+          ctx.fillStyle = light ? mixColor(ink, light.color, tint) : ink;
+          ctx.globalAlpha = mix(.49, .42, tint);
+          ctx.fill(path);
         });
+
+        // A bright core and a short falloff keep the light local to the emitter.
+        for (const {position, color, opacity} of lamps) {
+          ctx.save(); ctx.translate(...position); ctx.scale(pixel, pixel);
+          ctx.globalAlpha = opacity;
+          const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 14);
+          glow.addColorStop(0, "#ffffff");
+          glow.addColorStop(.14, "#ffffff");
+          glow.addColorStop(.24, color + "ec");
+          glow.addColorStop(.40, color + "72");
+          glow.addColorStop(.70, color + "25");
+          glow.addColorStop(1, color + "00");
+          ctx.fillStyle = glow;
+          ctx.fillRect(-14, -14, 28, 28);
+          ctx.restore();
+        }
         ctx.globalAlpha = 1;
       }
 
@@ -305,25 +267,29 @@
         if (!visible || document.hidden) { last = null; return; }
         const dt = last === null ? 0 : Math.min((now - last) / 1000, .1);
         last = now;
-        if (!paused && !reduced.matches) { time = (time + dt) % LOOP; clock += dt; }
+        if (!paused && !reduced.matches) {
+          time = (time + dt) % LOOP;
+          if (orbiting) clock += dt;
+        }
         const follow = reduced.matches ? 1 : -Math.expm1(-dt * 14);
-        userYaw = mix(userYaw, targetYaw, follow);
-        userPitch = mix(userPitch, targetPitch, follow);
+        yaw = mix(yaw, targetYaw, follow);
+        pitch = mix(pitch, targetPitch, follow);
         draw();
-        const settling = Math.abs(targetYaw - userYaw) + Math.abs(targetPitch - userPitch) > .0005;
+        const settling = Math.abs(targetYaw - yaw) + Math.abs(targetPitch - pitch) > .0005;
         if ((!paused && !reduced.matches) || settling) schedule();
         else last = null;
       }
       function resize() {
         const rect = canvas.getBoundingClientRect();
-        const dpr = Math.min(devicePixelRatio || 1, 2);
+        dpr = Math.min(devicePixelRatio || 1, 2);
         canvas.width = Math.round(rect.width * dpr);
         canvas.height = Math.round(rect.height * dpr);
         draw();
       }
       function turn(horizontal, vertical) {
-        targetYaw = clamp(targetYaw + horizontal, -.55, .55);
-        targetPitch = clamp(targetPitch + vertical, -.16, .22);
+        orbiting = false;
+        targetYaw += horizontal;
+        targetPitch += vertical;
         schedule();
       }
       canvas.onpointerdown = event => {
@@ -334,7 +300,7 @@
       canvas.onpointermove = event => {
         if (!drag || !event.isPrimary) return;
         const rect = canvas.getBoundingClientRect();
-        turn((event.clientX - drag.x) * 2.2 / rect.width, (event.clientY - drag.y) * .003);
+        turn((event.clientX - drag.x) * TAU / rect.width, (event.clientY - drag.y) * .006);
         drag = {x: event.clientX, y: event.clientY};
       };
       canvas.onlostpointercapture = () => { drag = null; };

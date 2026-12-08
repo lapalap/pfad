@@ -1,6 +1,6 @@
 .paper-head .eyebrow { text-transform: none; letter-spacing: normal; font-size: .82rem; }
 .paper-subtitle {
-  margin: .55rem 0 0;
+  margin: .06rem 0 0;
   color: #58514e;
   font-size: clamp(1.16rem, 2vw, 1.44rem);
   line-height: 1.34;
@@ -46,7 +46,6 @@ section.example > h2 { flex-wrap: wrap; row-gap: .15rem; }
 section.example > h2::before { content: "Example"; flex-basis: 100%; margin: 0 0 .2rem; color: var(--accent); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .nf-stage { position: relative; }
 .nf-stage canvas { display: block; width: 100%; touch-action: pan-y; }
-pfad-plane canvas.nf-plane { aspect-ratio: 1.3; }
 .nf-square { aspect-ratio: 1; }
 pfad-method .nf-square { cursor: crosshair; }
 .nf-panes { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: .6rem 0 0; }
@@ -74,11 +73,12 @@ pfad-method .nf-square { cursor: crosshair; }
 .nf-r2 { color: var(--muted); font-variant-numeric: tabular-nums; }
 .nf-r2 strong { color: var(--ink); }
 .nf-kslider input { width: 8rem; }
-pfad-umap3d canvas { aspect-ratio: 1.5; cursor: grab; }
+pfad-plane canvas.nf-plane, pfad-umap3d canvas { aspect-ratio: 1.5; }
+pfad-umap3d canvas { cursor: grab; }
 pfad-umap3d canvas:active { cursor: grabbing; }
-pfad-umap3d canvas.nf-hist, pfad-plane canvas.nf-hist { aspect-ratio: 3.4; cursor: default; }
+pfad-plane canvas.nf-hist, pfad-umap3d canvas.nf-hist { aspect-ratio: 3.4; cursor: default; }
 .nf-hist-wrap { margin: .3rem 0 0; }
-pfad-umap3d .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
+pfad-plane .nf-bar, pfad-umap3d .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
 .nf-stage canvas:focus-visible { outline: 1px solid var(--accent); }
 .nf-tip { position: absolute; z-index: 2; display: flex; gap: .55rem; align-items: center; padding: .4rem .6rem .4rem .4rem; border: 1px solid var(--line); background: var(--paper); box-shadow: var(--shadow); font-size: .8rem; line-height: 1.3; pointer-events: none; white-space: nowrap; }
 .nf-tip b, .nf-tip span, .nf-tip small { display: block; }
@@ -133,10 +133,8 @@ figure.nf-wide > figcaption { max-width: 660px; margin-left: auto; margin-right:
 }
 .specimens.nf-wide { --fw-max: 1000px; }
 @media (max-width: 620px) {
-  pfad-plane canvas.nf-plane { aspect-ratio: 1; }
-  pfad-plane canvas.nf-hist { aspect-ratio: 2.2; }
-  pfad-umap3d canvas { aspect-ratio: 1.15; }
-  pfad-umap3d canvas.nf-hist { aspect-ratio: 2.2; }
+  pfad-plane canvas.nf-plane, pfad-umap3d canvas { aspect-ratio: 1.15; }
+  pfad-plane canvas.nf-hist, pfad-umap3d canvas.nf-hist { aspect-ratio: 2.2; }
   .nf-panes { gap: .5rem; }
   .nf-pane-title { font-size: .7rem; }
   .nf-edr { grid-template-columns: 1fr 1fr; }
@@ -144,10 +142,41 @@ figure.nf-wide > figcaption { max-width: 660px; margin-left: auto; margin-right:
   .nf-readout { flex-wrap: wrap; }
   .nf-panes .nf-square { aspect-ratio: 1; }
 }
-/* pfad-plane: same layout as pfad-umap3d, mirrored (expert cards on the left) */
 pfad-plane { container-type: inline-size; }
-pfad-plane .nf-bar { justify-content: center; gap: .4rem 1.6rem; }
-@container (min-width: 760px) { .nf-layout.nf-flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); } }
+.nf-plane-playback {
+  min-width: 8.5rem; padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: .15em;
+}
+pfad-plane .nf-card canvas.nf-hist { margin-top: .18rem; }
+pfad-plane .nf-card canvas.nf-hist { height: clamp(4rem, 8cqw, 5rem); }
+.nf-plane-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 1.4rem; margin-top: .75rem; }
+.nf-plane-rows { display: grid; gap: .6rem; }
+.nf-plane-rows .nf-card-imgs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.nf-plane-field { min-width: 0; min-height: 0; }
+pfad-plane .nf-plane-field canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+@container (max-width: 590px) {
+  .nf-plane-layout { grid-template-columns: 1fr; gap: .8rem; }
+  .nf-plane-rows { display: contents; }
+  .nf-plane-field { grid-row: 2; aspect-ratio: 1.2; }
+}
+.nf-plane-reveal { visibility: hidden; opacity: var(--reveal, 0); }
+.nf-plane-reveal.nf-revealed { visibility: visible; }
+#method-demo.nf-wide { --fw-max: 940px; }
+pfad-method { container-type: inline-size; }
+pfad-method .nf-method-bar, pfad-method .nf-method-footer { justify-content: space-between; }
+.nf-method-steps, .nf-method-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.nf-method-bar .nf-plane-playback { min-width: 0; }
+.nf-method-panes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.6rem; }
+.nf-method-canvas { height: clamp(12rem, 27cqw, 16rem); }
+.nf-method-legend { justify-content: center; gap: .3rem .8rem; font-size: .75rem; color: var(--muted); }
+.nf-method-legend span { display: inline-flex; gap: .3em; align-items: center; }
+.nf-method-legend i { width: .75em; height: .55em; }
+.nf-method-legend span:first-child i { height: 0; width: 1em; border-bottom: 1.5px dashed var(--ink); }
+.nf-method-footer { margin-top: .65rem; border-top: 1px solid var(--line); padding-top: .55rem; }
+@container (max-width: 550px) {
+  .nf-method-panes { grid-template-columns: 1fr; gap: 0; }
+  .nf-method-canvas { height: 11rem; }
+}
 section.example + section.example { margin-top: 3.2rem; }
 /* evaluation: CoSy table and the monosemanticity bar chart */
 figure.nf-table { margin: 1.6rem auto 1.8rem; }

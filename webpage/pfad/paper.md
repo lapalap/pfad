@@ -47,9 +47,9 @@ Fitting alternates two steps, much as in k-means: assign every image to an exper
 
 There is one twist. The gate looks at the activation $y$, not just at the embedding, so two images that look alike can go to different experts if the neuron treats them differently. That is what lets PFAD separate patterns that overlap in embedding space. Figure 1 runs the whole procedure on a synthetic neuron that responds to three hidden concepts.
 
-<figure class="neuron-figure" id="method-demo">
+<figure class="neuron-figure nf-wide" id="method-demo">
   <pfad-method data-src="./data/synthetic"></pfad-method>
-  <figcaption><strong>Figure 1.</strong> PFAD on a synthetic neuron with three hidden concepts. Hover over a point to see every expert’s estimate for it.</figcaption>
+  <figcaption><strong>Figure 1.</strong> Each point is one synthetic example. Start with its observed activation, then use each expert’s estimate as one coordinate. The faint lines and planes mark an estimate of 2. Color identifies the assigned expert. The stacked histogram shows the assigned estimates against the observed counts (dashed). The slider selects the same examples in both views. Held-out R² describes the full fit.</figcaption>
 </figure>
 
 Once the experts are fit, we name them. We average the embeddings of each expert’s top images and, when the encoder also embeds text, look up the nearest words in a large vocabulary. With an image-only encoder, the example images do the talking.
@@ -58,11 +58,11 @@ Once the experts are fit, we name them. We average the embeddings of each expert
 
 Neuron 417 in layer `mixed4d` of InceptionV1 looks like an emergency-vehicle detector. Its five strongest ImageNet images all show emergency vehicles. When we fit PFAD on all 1.28 million training images, it splits the neuron into two experts. One covers vehicles. The other, which takes 39% of the images, covers dogs. Together they explain 87% of the variance on held-out images. The words closest to the two experts are “minivan” and “Bernese mountain dog.”
 
-In SigLIP2 space the two expert directions are 50° apart. Figure 2 shows the images in the plane they span, with the activation histogram split by expert. The two groups overlap a lot in this plane, and the activation is what keeps them apart. The histogram shows why nobody spots the dogs: the dog expert’s images fade out around 5σ, while the top images all sit near 9σ.
+In SigLIP2 space the two expert directions are 50° apart. Figure 2 shows the images in the plane they span, alongside the activation distributions. The two groups overlap a lot in this plane, and the activation is what keeps them apart. The distributions show why the dogs are easy to miss: the dog expert’s examples reach about 5σ, while the top images all sit near 9σ.
 
 <figure class="neuron-figure nf-wide" id="directions">
   <pfad-plane data-src="./data/inceptionv1_417"></pfad-plane>
-  <figcaption><strong>Figure 2.</strong> Neuron <code>mixed4d:417</code>. Right: images in the plane of its two expert directions, and the activation histogram split by expert. Click an expert to show it alone.</figcaption>
+  <figcaption><strong>Figure 2.</strong> Neuron <code>mixed4d:417</code>. Lines mark the top five images on the target distribution. After both experts appear in the SigLIP2 plane, each bin of the target distribution is divided in proportion to the images assigned to each expert. Click an expert to show it alone in the plane.</figcaption>
 </figure>
 
 ## How many patterns? {#edr}
