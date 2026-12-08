@@ -504,9 +504,15 @@
       this.idx = Uint32Array.from({length: this.n}, (_, i) => i);
       this.hoverTiles = new Map(P.hover);
       // per point: routed expert (one base-36 digit) and routing confidence (one digit, 0-9)
-      this.fits = D.fits.map(f => ({...f, assign: Uint8Array.from(f.assign, ch => parseInt(ch, 36)),
-                                    conf: Float32Array.from(f.conf, ch => +ch / 9)}));
-      const tiles = [...D.top.map(t => t.tile), ...D.fits.flatMap(f => f.examples.flat().map(t => t.tile)), ...P.hover.map(h => h[1])];
+      // one fit list per variant (e.g. usage-balancing strength); a file without variants has a single list
+      const decode = f => ({...f, assign: Uint8Array.from(f.assign, ch => parseInt(ch, 36)),
+                               conf: Float32Array.from(f.conf, ch => +ch / 9)});
+      this.variants = (D.variants || [{value: null, fits: D.fits}]).map(v => ({value: v.value, fits: v.fits.map(decode)}));
+      const want = this.dataset.strength !== undefined ? +this.dataset.strength : D.variant_default;
+      const vi = Math.max(0, this.variants.findIndex(v => v.value === want));
+      this.fits = this.variants[vi].fits;
+      const tiles = [...D.top.map(t => t.tile), ...this.variants.flatMap(v => v.fits.flatMap(f => f.examples.flat().map(t => t.tile))),
+                     ...P.hover.map(h => h[1])];
       this.spRows = spriteRows(D, tiles);
 
       const bar = el("div", "nf-bar");
@@ -518,9 +524,39 @@
       input.oninput = () => this.setK(+input.value);
       wrapK.append("Experts ", input, this.kOut);
       this.r2 = el("span", "nf-r2");
-      bar.append(wrapK, this.r2);
+      bar.append(wrapK);
+      if (this.variants.length > 1) {
+        const wrapS = el("label", "nf-slider nf-kslider");
+        const sIn = el("input");
+        Object.assign(sIn, {type: "range", min: 0, max: this.variants.length - 1, step: 1, value: vi});
+        const sOut = el("output", "", String(this.variants[vi].value));
+        sIn.setAttribute("aria-valuetext", String(this.variants[vi].value));
+        sIn.oninput = () => {
+          const v = this.variants[+sIn.value];
+          sOut.textContent = String(v.value);
+          sIn.setAttribute("aria-valuetext", String(v.value));
+          this.fits = v.fits;
+          this.setK(this.K);
+        };
+        wrapS.append(D.variant_param || "Variant", " ", sIn, sOut);
+        bar.append(wrapS);
+      }
+      bar.append(this.r2);
       const wrap = el("div", "nf-stage");
-      this.append(bar, wrap);
+      // two columns when the figure is wide: the 3-D view (with the highest activations below it) and the experts
+      const layout = el("div", "nf-layout"), main = el("div", "nf-main"), side = el("div", "nf-side");
+      this.topBox = el("div", "nf-topbox");
+      this.cards = el("div", "nf-cards");
+      this.cards.addEventListener("scroll", () => this.fade(), {passive: true});
+      new ResizeObserver(() => this.fade()).observe(this.cards);
+      const sideHead = el("div", "nf-side-head");
+      sideHead.append(el("span", "", "Experts"), el("small", "", "name · share of images · nearest vocabulary terms"));
+      const sideIn = el("div", "nf-side-in");
+      sideIn.append(sideHead, this.cards);
+      side.append(sideIn);
+      main.append(bar, wrap, this.topBox);
+      layout.append(main, side);
+      this.append(layout);
       this.view = stage(wrap, "nf-3d", (c, w, h) => this.render(c, w, h));
       const cv = this.view.canvas;
       cv.tabIndex = 0;
@@ -553,27 +589,32 @@
         if (m) { ev.preventDefault(); this.turn(...m); }
       });
 
-      this.strips = el("div", "nf-strips");
-      this.append(this.strips);
       await this.sp.ready;
+      this.topBox.append(this.card("Highest activations", "", null, D.top, null));
       this.setK(K0);
     }
-    strip(head, sub, items, color, onPick) {
-      const r = el("div", "nf-strip");
-      const hd = el(onPick ? "button" : "div", "nf-strip-head");
-      const name = el("span", "", head);
-      if (color) name.style.color = color;
-      hd.append(name);
-      if (sub) hd.append(el("small", "", sub));
-      if (onPick) { hd.type = "button"; hd.setAttribute("aria-pressed", "false"); hd.onclick = onPick; }
-      const imgs = el("div", "nf-strip-imgs");
+    // One card per expert (and one for the highest activations): colour, name, share, vocabulary terms, images.
+    card(name, share, terms, items, color, onPick) {
+      const r = el("div", "nf-card");
+      if (color) r.style.setProperty("--c", color);
+      const hd = el(onPick ? "button" : "div", "nf-card-head");
+      hd.append(el("span", "nf-card-name", name));
+      if (share) hd.append(el("small", "", share));
+      if (onPick) { hd.type = "button"; hd.setAttribute("aria-pressed", "false"); hd.title = "Show this expert alone"; hd.onclick = onPick; }
+      r.append(hd);
+      if (terms?.length) {
+        const v = el("div", "nf-terms");
+        v.append(el("span", "nf-terms-label", "vocabulary"), terms.join(" · "));
+        r.append(v);
+      }
+      const imgs = el("div", "nf-card-imgs");
       imgs.style.setProperty("--n", items.length);
       for (const t of items) {
         const f = el("figure");
         f.append(tileDiv(this.sp, t.tile, this.spRows), el("figcaption", "", fmt(t.x)));
         imgs.append(f);
       }
-      r.append(hd, imgs);
+      r.append(imgs);
       return r;
     }
     setK(K) {
@@ -588,13 +629,14 @@
       const order = f.slot.map((s, k) => [s, k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
       this.rows = new Map();
       const rows = order.map(k => {
-        const r = this.strip(this.label(k), `expert ${f.slot[k] + 1} · ${Math.round(100 * f.usage[k])}% of images`,
+        const r = this.card(this.label(k), `${Math.round(100 * f.usage[k])}%`, f.vocab?.[k],
           f.examples[k], PALETTE[f.slot[k] % PALETTE.length], () => this.isolate(k));
         this.rows.set(k, r);
         return r;
       });
-      this.strips.classList.toggle("nf-many", K > 4);
-      this.strips.replaceChildren(this.strip("Highest activations", "", this.data.top), ...rows);
+      this.cards.replaceChildren(...rows);
+      this.cards.scrollTop = 0;
+      this.fade();
       if (this.hover >= 0) { const h = this.hover; this.hover = -1; this.setHover(h); }
       if (!prev) { this.view.draw(); return; }
       this.prevCol = prev;
@@ -602,6 +644,11 @@
       this.cancel = animate(450, t => { this.t = t; this.view.draw(); }, () => { this.prevCol = null; });
     }
     label(k) { return this.fit.names?.[k] || `Expert ${this.fit.slot[k] + 1}`; }
+    // fade the bottom of the expert list while more cards are hidden below
+    fade() {
+      const c = this.cards;
+      c.classList.toggle("nf-more", c.scrollHeight - c.scrollTop - c.clientHeight > 4);
+    }
     isolate(k) {
       this.isolated = this.isolated === k ? -1 : k;
       for (const [j, r] of this.rows) {

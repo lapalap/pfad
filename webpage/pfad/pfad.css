@@ -59,7 +59,7 @@ pfad-method .nf-square { cursor: crosshair; }
 .nf-tip > .nf-tile { width: 72px; flex: none; }
 .nf-r2 { color: var(--muted); font-variant-numeric: tabular-nums; }
 .nf-r2 strong { color: var(--ink); }
-.nf-kslider input { width: 11rem; }
+.nf-kslider input { width: 8rem; }
 pfad-umap3d canvas { aspect-ratio: 1.5; cursor: grab; }
 pfad-umap3d canvas:active { cursor: grabbing; }
 .nf-stage canvas:focus-visible { outline: 1px solid var(--accent); }
@@ -79,30 +79,43 @@ pfad-umap3d canvas:active { cursor: grabbing; }
 .nf-slider { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); }
 .nf-slider input { width: 8.5rem; accent-color: var(--accent); }
 .nf-slider output { min-width: 2.4em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.nf-strips { margin: 1rem 0 0; }
-.nf-strip { display: grid; grid-template-columns: 9.5rem 1fr; gap: .8rem; align-items: center; margin: .45rem 0; transition: opacity .2s; }
-.nf-strip.nf-dim { opacity: .28; }
-button.nf-strip-head { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-button.nf-strip-head:hover span, button.nf-strip-head[aria-pressed="true"] span { text-decoration: underline; text-underline-offset: 2px; }
-.nf-strip-head span { display: block; font-size: .86rem; line-height: 1.25; }
-.nf-strip-head small { display: block; margin-top: .1rem; color: var(--muted); font-size: .72rem; line-height: 1.25; }
-.nf-strip-imgs { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 4px; }
-.nf-strip-imgs figure { margin: 0; }
-.nf-strip-imgs figcaption { margin: .1rem 0 0; color: var(--muted); font-size: .68rem; text-align: center; font-variant-numeric: tabular-nums; }
-.nf-strips.nf-many { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem 1.4rem; }
-.nf-strips.nf-many > .nf-strip:first-child { grid-column: 1 / -1; }
-.nf-many .nf-strip { grid-template-columns: 1fr; gap: 2px; margin: .25rem 0; }
-.nf-many .nf-strip-head { display: flex; align-items: baseline; gap: .5rem; }
-.nf-many .nf-strip-head small { margin: 0; }
-.nf-many .nf-strip-imgs figcaption { font-size: .62rem; }
+/* pfad-umap3d: 3-D view and expert cards side by side once the figure is wide enough */
+pfad-umap3d { container-type: inline-size; }
+.nf-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; margin: 1rem 0 .45rem; padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
+.nf-side-head span { font-size: .9rem; font-variant: small-caps; letter-spacing: .05em; }
+.nf-side-head small { color: var(--muted); font-size: .72rem; }
+.nf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: .6rem 1rem; }
+.nf-topbox { margin: .7rem 0 0; }
+.nf-card { border-left: 3px solid var(--c, #a39b95); padding: .2rem 0 .25rem .6rem; transition: opacity .2s; }
+.nf-card.nf-dim { opacity: .28; }
+.nf-card-head { display: flex; align-items: baseline; gap: .5rem; width: 100%; font-size: .9rem; line-height: 1.25; }
+button.nf-card-head { border: 0; padding: 0; background: none; color: inherit; font: inherit; font-size: .9rem; text-align: left; cursor: pointer; }
+button.nf-card-head:hover .nf-card-name, button.nf-card-head[aria-pressed="true"] .nf-card-name { text-decoration: underline; text-decoration-color: var(--c); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.nf-card-head small { margin-left: auto; color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.nf-terms { margin: .08rem 0 0; color: var(--muted); font-size: .76rem; font-style: italic; line-height: 1.3; }
+.nf-terms-label { margin-right: .4rem; font-style: normal; font-variant: small-caps; letter-spacing: .04em; }
+.nf-card-imgs { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 3px; margin: .3rem 0 0; }
+.nf-card-imgs figure { margin: 0; }
+.nf-card-imgs figcaption { margin: .05rem 0 0; color: var(--muted); font-size: .64rem; text-align: center; font-variant-numeric: tabular-nums; }
+@container (min-width: 860px) {
+  .nf-layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 1.6rem; }
+  .nf-side { position: relative; min-height: 22rem; }      /* as tall as the 3-D column; cards scroll inside */
+  .nf-side-in { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .nf-side-head { margin-top: .45rem; }
+  .nf-cards { flex: 1; min-height: 0; grid-template-columns: 1fr; align-content: start; overflow-y: auto; padding-right: .4rem; scrollbar-width: thin; }
+  .nf-cards.nf-more { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent); }
+}
+/* Wide figures leave the text column; with the contents in the left margin (>= 1280px) they grow to the right only. */
+figure.nf-wide { --fw: min(1160px, calc(100vw - 48px)); width: var(--fw); margin-left: calc((100% - var(--fw)) / 2); margin-right: 0; }
+@media (min-width: 1280px) {
+  figure.nf-wide { --fw: min(1160px, calc(var(--width) + (100vw - var(--width)) / 2 - 56px)); margin-left: 0; }
+  figure.nf-wide > figcaption { margin-left: calc((var(--width) - 660px) / 2); }
+}
 figure.neuron-figure > figcaption { max-width: 660px; margin: .75rem auto 0; text-align: left; }
 @media (max-width: 620px) {
   pfad-plane canvas { aspect-ratio: 1; }
   pfad-umap3d canvas { aspect-ratio: 1.15; }
   .nf-panes { grid-template-columns: 1fr; gap: .6rem; }
   .nf-readout { flex-wrap: wrap; }
-  .nf-strips.nf-many { grid-template-columns: 1fr; }
-  .nf-strip { grid-template-columns: 1fr; gap: 2px; margin-bottom: .7rem; }
-  .nf-strip-imgs { grid-template-columns: repeat(5, 1fr); }
   .nf-panes .nf-square { aspect-ratio: 1.2; }
 }
