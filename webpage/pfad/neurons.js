@@ -1,15 +1,12 @@
 (() => {
-  // Interactive figures for the PFAD page. Data files in ./data are exported from the PFAD fits shown in the paper.
+  // Interactive figures for the PFAD page. Data files in ./data are exported from the PFAD fits shown on the page.
   //   <pfad-method data-src="./data/synthetic">          how a fit grows experts, on a synthetic neuron
   //   <pfad-plane data-src="./data/inceptionv1_417">     two expert directions of a real neuron, with example images
-  //   <pfad-edr>                                         the effective decomposition rank of two experts
-  //   <pfad-umap3d data-src="./data/resnet18_203">       UMAP floor, activation as height (published fit)
-  //   <pfad-kdemo data-src="./data/resnet18_203_k">      one fit per number of experts on a UMAP map
-  // Optional data-names="a;b;…" overrides expert names.
+  //   <pfad-umap3d data-src="./data/resnet18_203">       UMAP floor, activation as height, one fit per number of experts
+  // Optional: data-names="a;b" (pfad-plane) overrides expert names; data-k (pfad-umap3d) sets the initial number of experts.
   const TAU = 2 * Math.PI;
   const INK = "#49423d", MUTED = "#66615f", LINE = "#d5d0cc", GREY = "#a39b95";
   const COPPER = "#b36332", TEAL = "#357981", GREEN = "#5f7f3a", PLUM = "#7b5a92";
-  const SLOTS = [COPPER, TEAL, GREEN, PLUM];
   const CONCEPT_COLOR = {dog: TEAL, car: COPPER, bridge: PLUM, all: "#8c837d"};
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -489,129 +486,13 @@
     }
   }
 
-  // ------------------------------------------------------------------ effective decomposition rank of two experts
-  class EDR extends Figure {
-    async build() {
-      this.angle = 90; this.share = .5;
-      const PRESETS = [
-        ["Same direction", 0, .5], ["Orthogonal", 90, .5], ["One rare expert", 90, .06],
-        ["Dogs and vehicles", Math.acos(.635) * 180 / Math.PI, .386],
-      ];
-      const bar = el("div", "nf-bar nf-presets");
-      this.presetButtons = PRESETS.map(([name, ang, share]) => {
-        const b = el("button", "nf-chip nf-preset", name);
-        b.type = "button";
-        b.onclick = () => this.set(ang, share);
-        return b;
-      });
-      bar.append(...this.presetButtons);
-      const panes = el("div", "nf-edr");
-      const geo = el("div", "nf-pane"), mat = el("div", "nf-pane"), spec = el("div", "nf-pane");
-      geo.append(el("p", "nf-pane-title", "Representatives"));
-      mat.append(el("p", "nf-pane-title", "Weighted similarity S"));
-      spec.append(el("p", "nf-pane-title", "Normalized eigenvalues"));
-      panes.append(geo, mat, spec);
-      this.geo = stage(geo, "nf-square", (c, w, h) => this.drawGeo(c, w, h));
-      this.mat = stage(mat, "nf-square", (c, w, h) => this.drawMat(c, w, h));
-      this.spec = stage(spec, "nf-square", (c, w, h) => this.drawSpec(c, w, h));
-      this.geo.canvas.setAttribute("role", "img");
-      this.geo.canvas.setAttribute("aria-label", "Two representative directions; drag the second arrow to change the angle between them.");
-      const sliders = el("div", "nf-bar");
-      const mk = (label, min, max, step, get, set, show) => {
-        const wrap = el("label", "nf-slider");
-        const input = el("input"), out = el("output");
-        Object.assign(input, {type: "range", min, max, step});
-        input.oninput = () => { set(+input.value); this.update(); };
-        wrap.append(label, input, out);
-        sliders.append(wrap);
-        return () => { input.value = get(); out.textContent = show(get()); };
-      };
-      this.syncs = [
-        mk("Angle ", 0, 90, 1, () => this.angle, v => { this.angle = v; }, v => `${Math.round(v)}°`),
-        mk("Share of expert 1 ", .02, .98, .01, () => this.share, v => { this.share = v; }, v => `${Math.round(100 * v)}%`),
-      ];
-      this.result = el("p", "nf-edr-result");
-      this.append(bar, panes, sliders, this.result);
-      let drag = false;
-      const c = this.geo.canvas;
-      c.addEventListener("pointerdown", ev => { drag = true; c.setPointerCapture(ev.pointerId); this.dragTo(ev); });
-      c.addEventListener("pointermove", ev => { if (drag) this.dragTo(ev); });
-      c.addEventListener("lostpointercapture", () => { drag = false; });
-      this.update();
-    }
-    set(angle, share) { this.angle = angle; this.share = share; this.update(); }
-    dragTo(ev) {
-      const r = this.geo.canvas.getBoundingClientRect(), [ox, oy] = this.origin;
-      const a = Math.atan2(-(ev.clientY - r.top - oy), ev.clientX - r.left - ox) * 180 / Math.PI;
-      this.angle = clamp(a, 0, 90);
-      this.update();
-    }
-    compute() {
-      const p1 = this.share, p2 = 1 - p1, cs = Math.cos(this.angle * Math.PI / 180);
-      const off = Math.sqrt(p1 * p2) * cs;
-      const disc = Math.sqrt(((p1 - p2) / 2) ** 2 + off ** 2);
-      const lam = [.5 + disc, .5 - disc].map(v => Math.max(v, 0));
-      const H = -lam.reduce((s, l) => s + (l > 1e-12 ? l * Math.log(l) : 0), 0);
-      return {S: [[p1, off], [off, p2]], lam, edr: Math.exp(H), cs};
-    }
-    update() {
-      this.syncs.forEach(f => f());
-      this.r = this.compute();
-      this.result.replaceChildren("EDR = exp(entropy of the eigenvalues) = ", el("strong", "", this.r.edr.toFixed(2)));
-      this.geo.draw(); this.mat.draw(); this.spec.draw();
-    }
-    drawGeo(c, w, h) {
-      const R = Math.min(w, h) * .62, ox = w * .2, oy = h * .8;
-      this.origin = [ox, oy];
-      c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
-      c.beginPath(); c.arc(ox, oy, R, -Math.PI / 2, 0); c.stroke();
-      const a = this.angle * Math.PI / 180;
-      const w1 = 1.2 + 7 * this.share, w2 = 1.2 + 7 * (1 - this.share);
-      arrow(c, ox, oy, ox + R, oy, TEAL, w1);
-      arrow(c, ox, oy, ox + R * Math.cos(a), oy - R * Math.sin(a), COPPER, w2);
-      c.strokeStyle = INK; c.lineWidth = 1;
-      c.beginPath(); c.arc(ox, oy, R * .28, -a, 0); c.stroke();
-      c.textAlign = "left"; c.textBaseline = "middle";
-      halo(c, `${Math.round(this.angle)}°`, ox + R * .32 * Math.cos(a / 2), oy - R * .32 * Math.sin(a / 2), INK);
-      halo(c, "e₁", ox + R + 6, oy + 12, TEAL, "bold");
-      halo(c, "e₂", ox + (R + 12) * Math.cos(a), oy - (R + 12) * Math.sin(a), COPPER, "bold");
-      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "bottom";
-      c.fillText("thickness: share of images", 4, h - 2);
-    }
-    drawMat(c, w, h) {
-      const S = this.r.S, s = Math.min(w, h) * .34, x0 = (w - 2 * s) / 2, y0 = (h - 2 * s) / 2 - 6;
-      const cols = [[TEAL, null], [null, COPPER]];
-      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-        const v = S[i][j], x = x0 + j * s, y = y0 + i * s;
-        c.globalAlpha = .1 + .85 * clamp(v / .98, 0, 1);
-        c.fillStyle = cols[i][j] || INK;
-        c.fillRect(x + 2, y + 2, s - 4, s - 4);
-        c.globalAlpha = 1;
-        c.fillStyle = v > .45 ? "#fff" : INK; c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillText(v.toFixed(2), x + s / 2, y + s / 2);
-      }
-    }
-    drawSpec(c, w, h) {
-      const lam = this.r.lam, bw = w * .22, base = h * .8, top = h * .14;
-      lam.forEach((l, j) => {
-        const x = w * (.3 + .4 * j) - bw / 2, hh = (base - top) * l;
-        c.globalAlpha = 1; c.fillStyle = j === 0 ? INK : GREY;
-        c.fillRect(x, base - hh, bw, hh);
-        c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "bottom";
-        c.fillText(l.toFixed(2), x + bw / 2, base - hh - 3);
-        c.fillStyle = MUTED; c.textBaseline = "top";
-        c.fillText(`λ${j ? "₂" : "₁"}`, x + bw / 2, base + 4);
-      });
-      c.strokeStyle = LINE; c.beginPath(); c.moveTo(w * .08, base); c.lineTo(w * .92, base); c.stroke();
-    }
-  }
-
-  // ------------------------------------------------------------------ UMAP floor, activation as height (published fit)
+  // ------------------------------------------------------------------ UMAP floor, activation as height, 1..K_max experts
+  // Expert colours by slot: an expert keeps its slot (and name) as the number of experts grows.
+  const PALETTE = [COPPER, TEAL, GREEN, PLUM, "#c0912c", "#46689e", "#a8434f", "#2f8f6f", "#8a6a4a", "#c06b8f",
+                   "#6b7f99", "#8f8f2a", "#3e4f7a", "#d08a5c", "#5a9bb0", "#7a3e5c", "#88a35a", "#9b6fb3", "#4a8a8a", "#a0522d"];
   class Umap3d extends Figure {
     async build() {
       const D = this.data = await loadJSON(this.dataset.src);
-      const names = (this.dataset.names || "").split(";").filter(Boolean);
-      D.experts.forEach((e, k) => { e.label = names[k] || e.name; e.color = SLOTS[k] || INK; });
       this.sp = sprite(this.dataset.src, D);
       const P = D.points;
       this.n = P.a.length;
@@ -622,20 +503,31 @@
       this.sx = new Float32Array(this.n); this.sy = new Float32Array(this.n); this.depth = new Float32Array(this.n);
       this.idx = Uint32Array.from({length: this.n}, (_, i) => i);
       this.hoverTiles = new Map(P.hover);
+      // per point: routed expert (one base-36 digit) and routing confidence (one digit, 0-9)
+      this.fits = D.fits.map(f => ({...f, assign: Uint8Array.from(f.assign, ch => parseInt(ch, 36)),
+                                    conf: Float32Array.from(f.conf, ch => +ch / 9)}));
+      const tiles = [...D.top.map(t => t.tile), ...D.fits.flatMap(f => f.examples.flat().map(t => t.tile)), ...P.hover.map(h => h[1])];
+      this.spRows = spriteRows(D, tiles);
 
+      const bar = el("div", "nf-bar");
+      const wrapK = el("label", "nf-slider nf-kslider");
+      const input = el("input");
+      const K0 = clamp(+(this.dataset.k || 4), 1, this.fits.length);
+      Object.assign(input, {type: "range", min: 1, max: this.fits.length, step: 1, value: K0});
+      this.kOut = el("output");
+      input.oninput = () => this.setK(+input.value);
+      wrapK.append("Experts ", input, this.kOut);
+      this.r2 = el("span", "nf-r2");
+      bar.append(wrapK, this.r2);
       const wrap = el("div", "nf-stage");
-      this.append(wrap);
+      this.append(bar, wrap);
       this.view = stage(wrap, "nf-3d", (c, w, h) => this.render(c, w, h));
       const cv = this.view.canvas;
       cv.tabIndex = 0;
       cv.setAttribute("role", "img");
-      cv.setAttribute("aria-label", `A rotatable 3-D view: a map of image embeddings on the floor; images with activation above ${D.umap3d.min_sigma} standard deviations rise to their activation, coloured by expert.`);
+      cv.setAttribute("aria-label", `A rotatable 3-D view: a map of image embeddings on the floor; images with activation above ${D.umap3d.min_sigma} standard deviations rise to their activation, coloured by expert. A slider sets the number of experts.`);
       this.tip = el("div", "nf-tip"); this.tip.hidden = true;
       wrap.append(this.tip);
-      const chips = chipBar(D.experts.map(e => ({color: e.color, label: e.label, note: `${Math.round(100 * e.share)}%`})),
-        k => { this.isolated = this.isolated === k ? -1 : k; chips.set(this.isolated); this.rows.forEach((r, j) => r.classList.toggle("nf-dim", this.isolated >= 0 && j !== this.isolated)); this.setHover(-1); this.view.draw(); });
-      const bar = el("div", "nf-bar"); bar.append(chips.bar);
-      this.append(bar);
 
       // drag / keys rotate; hover shows a sampled image
       let drag = null;
@@ -661,41 +553,71 @@
         if (m) { ev.preventDefault(); this.turn(...m); }
       });
 
-      // example rows
-      const tiles = [...D.top.map(t => t.tile), ...D.experts.flatMap(e => e.examples.map(t => t.tile)), ...P.hover.map(h => h[1])];
-      this.spRows = spriteRows(D, tiles);
-      const cols = Math.max(D.top.length, ...D.experts.map(e => e.examples.length));
-      const strips = el("div", "nf-strips");
-      const row = (head, sub, items, color) => {
-        const r = el("div", "nf-strip");
-        const hd = el("div", "nf-strip-head");
-        const name = el("span", "", head);
-        if (color) name.style.color = color;
-        hd.append(name);
-        if (sub) hd.append(el("small", "", sub));
-        const imgs = el("div", "nf-strip-imgs");
-        imgs.style.setProperty("--n", cols);
-        for (const t of items) {
-          const f = el("figure");
-          f.append(tileDiv(this.sp, t.tile, this.spRows), el("figcaption", "", fmt(t.x)));
-          imgs.append(f);
-        }
-        r.append(hd, imgs);
-        strips.append(r);
-        return r;
-      };
-      row("Highest activations", "", D.top);
-      this.rows = D.experts.map(e => row(e.label, `${Math.round(100 * e.share)}% · ${e.texts.map(t => t[0]).join(", ")}`, e.examples, e.color));
-      this.append(strips);
+      this.strips = el("div", "nf-strips");
+      this.append(this.strips);
       await this.sp.ready;
+      this.setK(K0);
+    }
+    strip(head, sub, items, color, onPick) {
+      const r = el("div", "nf-strip");
+      const hd = el(onPick ? "button" : "div", "nf-strip-head");
+      const name = el("span", "", head);
+      if (color) name.style.color = color;
+      hd.append(name);
+      if (sub) hd.append(el("small", "", sub));
+      if (onPick) { hd.type = "button"; hd.setAttribute("aria-pressed", "false"); hd.onclick = onPick; }
+      const imgs = el("div", "nf-strip-imgs");
+      imgs.style.setProperty("--n", items.length);
+      for (const t of items) {
+        const f = el("figure");
+        f.append(tileDiv(this.sp, t.tile, this.spRows), el("figcaption", "", fmt(t.x)));
+        imgs.append(f);
+      }
+      r.append(hd, imgs);
+      return r;
+    }
+    setK(K) {
+      const prev = this.col;
+      this.K = K; this.fit = this.fits[K - 1]; this.isolated = -1;
+      const f = this.fit;
+      this.kOut.textContent = String(K);
+      this.r2.replaceChildren("held-out R² ", el("strong", "", f.val_r2.toFixed(2)));
+      this.col = Array.from(f.assign, k => PALETTE[f.slot[k] % PALETTE.length]);
+      this.alpha = K === 1 ? new Float32Array(this.n).fill(.7) : f.conf.map(allocAlpha);
+      // expert rows in slot order; a row's head shows that expert alone
+      const order = f.slot.map((s, k) => [s, k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+      this.rows = new Map();
+      const rows = order.map(k => {
+        const r = this.strip(`Expert ${f.slot[k] + 1}`, `${Math.round(100 * f.usage[k])}% of images`, f.examples[k],
+          PALETTE[f.slot[k] % PALETTE.length], () => this.isolate(k));
+        this.rows.set(k, r);
+        return r;
+      });
+      this.strips.classList.toggle("nf-many", K > 4);
+      this.strips.replaceChildren(this.strip("Highest activations", "", this.data.top), ...rows);
+      if (this.hover >= 0) { const h = this.hover; this.hover = -1; this.setHover(h); }
+      if (!prev) { this.view.draw(); return; }
+      this.prevCol = prev;
+      this.cancel?.();
+      this.cancel = animate(450, t => { this.t = t; this.view.draw(); }, () => { this.prevCol = null; });
+    }
+    isolate(k) {
+      this.isolated = this.isolated === k ? -1 : k;
+      for (const [j, r] of this.rows) {
+        r.classList.toggle("nf-dim", this.isolated >= 0 && j !== this.isolated);
+        r.querySelector("button").setAttribute("aria-pressed", String(j === this.isolated));
+      }
+      this.setHover(-1);
+      this.view.draw();
     }
     turn(dyaw, dpitch) {
       this.yaw += dyaw;
       this.pitch = clamp(this.pitch + dpitch, .12, 1.2);
       if (!this.frameReq) this.frameReq = requestAnimationFrame(() => { this.frameReq = 0; this.view.draw(); });
     }
-    visible(i) { return this.isolated < 0 || this.data.points.e[i] === this.isolated; }
+    visible(i) { return this.isolated < 0 || this.fit.assign[i] === this.isolated; }
     pick(ev) {
+      if (!this.fit) return;
       const r = this.view.canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
       let best = -1, bd = (ev.pointerType === "touch" ? 22 : 13) ** 2;
       for (const [i] of this.data.points.hover) {
@@ -710,16 +632,17 @@
       this.hover = i;
       this.view.draw();
       if (i < 0) { this.tip.hidden = true; return; }
-      const D = this.data, P = D.points, e = D.experts[P.e[i]];
+      const P = this.data.points, k = this.fit.assign[i], s = this.fit.slot[k];
       this.tip.replaceChildren(tileDiv(this.sp, this.hoverTiles.get(i), this.spRows));
       const text = el("div");
       const who = el("span", "", "assigned to ");
-      who.append(Object.assign(el("em", "", e.label), {style: `color:${e.color}`}));
+      who.append(Object.assign(el("em", "", `expert ${s + 1}`), {style: `color:${PALETTE[s % PALETTE.length]}`}));
       text.append(el("b", "", `activation ${fmt(P.a[i])}`), who);
       this.tip.append(text);
       placeTip(this.tip, this.sx[i], this.sy[i], this.view.w, this.view.h);
     }
     render(c, w, h) {
+      if (!this.fit) return;
       const D = this.data, P = D.points, F = D.floor, H = this.ZH, [hx, hy] = this.half;
       const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
       const R = Math.hypot(hx, hy);
@@ -754,9 +677,11 @@
         this.sx[i] = x; this.sy[i] = y; this.depth[i] = d;
       }
       this.idx.sort((i, j) => this.depth[j] - this.depth[i]);
+      const fading = this.prevCol && this.t < 1;
       for (const i of this.idx) {
         if (!this.visible(i)) continue;
-        dot(c, this.sx[i], this.sy[i], (.7 + 2.6 * (P.a[i] / this.amax) ** 1.6) * .9, D.experts[P.e[i]]?.color || GREY, allocAlpha(P.c[i]));
+        const col = fading && this.prevCol[i] !== this.col[i] ? mixHex(this.prevCol[i], this.col[i], this.t) : this.col[i];
+        dot(c, this.sx[i], this.sy[i], (.7 + 2.6 * (P.a[i] / this.amax) ** 1.6) * .9, col, this.alpha[i]);
       }
       ring(c, this.hover >= 0 ? [this.sx[this.hover], this.sy[this.hover]] : null);
     }
@@ -775,121 +700,7 @@
     tip.style.top = `${clamp(y - th / 2, 0, h - th)}px`;
   }
 
-  // ------------------------------------------------------------------ one fit per number of experts, on a UMAP map
-  class KDemo extends Figure {
-    async build() {
-      const D = this.data = await loadJSON(this.dataset.src);
-      this.sp = sprite(this.dataset.src, D);
-      const P = D.points;
-      this.n = P.a.length; this.on = D.n_on;
-      this.amax = Math.max(...P.a.slice(0, this.on));
-      this.K = 2; this.hover = -1;
-      this.hoverTiles = new Map(P.hover);
-      const tiles = [...P.hover.map(h => h[1]), ...D.fits.flatMap(f => f.examples.flat().map(t => t.tile))];
-      this.spRows = spriteRows(D, tiles);
-      this.box = [quantile(P.x, .002), quantile(P.x, .998), quantile(P.y, .002), quantile(P.y, .998)];
-      this.order = Array.from({length: this.on}, (_, i) => i).sort((i, j) => P.a[i] - P.a[j]);
-
-      const bar = el("div", "nf-bar");
-      const wrap = el("label", "nf-slider nf-kslider");
-      const input = el("input");
-      Object.assign(input, {type: "range", min: 1, max: D.fits.length, step: 1, value: this.K});
-      this.kOut = el("output");
-      input.oninput = () => this.setK(+input.value);
-      wrap.append("Experts ", input, this.kOut);
-      this.r2 = el("span", "nf-r2");
-      bar.append(wrap, this.r2);
-      const stageWrap = el("div", "nf-stage");
-      this.append(bar, stageWrap);
-      this.view = stage(stageWrap, "nf-umap", (c, w, h) => this.render(c, w, h));
-      const cv = this.view.canvas;
-      cv.setAttribute("role", "img");
-      cv.setAttribute("aria-label", "A map of image embeddings. Images on which the neuron fires are coloured by expert; the slider changes the number of experts.");
-      this.tip = el("div", "nf-tip"); this.tip.hidden = true;
-      stageWrap.append(this.tip);
-      cv.addEventListener("pointermove", ev => this.pick(ev));
-      cv.addEventListener("pointerdown", ev => this.pick(ev));
-      cv.addEventListener("pointerleave", () => this.setHover(-1));
-      this.strips = el("div", "nf-strips");
-      this.append(this.strips);
-      await this.sp.ready;
-      this.setK(this.K, true);
-    }
-    setK(K, instant) {
-      const D = this.data, prev = this.fit;
-      this.K = K; this.fit = D.fits[K - 1];
-      this.kOut.textContent = String(K);
-      this.r2.replaceChildren("held-out R² ", el("strong", "", this.fit.val_r2.toFixed(2)));
-      this.colors = this.fit.assign.map(k => SLOTS[this.fit.slot[k]]);
-      this.alpha = this.fit.c.map(c => .22 + .68 * c);
-      this.strips.replaceChildren(...this.fit.examples.map((ex, k) => {
-        const r = el("div", "nf-strip");
-        const hd = el("div", "nf-strip-head");
-        const name = el("span", "", `Expert ${k + 1}`);
-        name.style.color = SLOTS[this.fit.slot[k]];
-        hd.append(name, el("small", "", `${Math.round(100 * this.fit.usage[k])}% of images`));
-        const imgs = el("div", "nf-strip-imgs");
-        imgs.style.setProperty("--n", ex.length);
-        for (const t of ex) {
-          const f = el("figure");
-          f.append(tileDiv(this.sp, t.tile, this.spRows), el("figcaption", "", fmt(t.x)));
-          imgs.append(f);
-        }
-        r.append(hd, imgs);
-        return r;
-      }));
-      if (instant || !prev) { this.t = 1; this.prevColors = null; this.view.draw(); return; }
-      this.prevColors = prev.assign.map(k => SLOTS[prev.slot[k]]);
-      this.cancel?.();
-      this.cancel = animate(500, t => { this.t = t; this.view.draw(); }, () => { this.prevColors = null; });
-      if (this.hover >= 0) { const h = this.hover; this.hover = -1; this.setHover(h); }
-    }
-    render(c, w, h) {
-      if (!this.fit) return;
-      const D = this.data, P = D.points;
-      const {P: S} = fitBox(this.box, [8, 8, w - 16, h - 16]);
-      this.S = S;
-      c.fillStyle = GREY; c.globalAlpha = .35;
-      c.beginPath();
-      for (let i = this.on; i < this.n; i++) { const [x, y] = S(P.x[i], P.y[i]); c.rect(x - .7, y - .7, 1.4, 1.4); }
-      c.fill();
-      for (const i of this.order) {
-        const [x, y] = S(P.x[i], P.y[i]);
-        const col = this.prevColors && this.prevColors[i] !== this.colors[i] ? mixHex(this.prevColors[i], this.colors[i], this.t) : this.colors[i];
-        dot(c, x, y, 1.1 + 2.8 * (P.a[i] / this.amax) ** 1.2, col, this.K === 1 ? .6 : this.alpha[i]);
-      }
-      ring(c, this.hover >= 0 ? S(P.x[this.hover], P.y[this.hover]) : null);
-    }
-    pick(ev) {
-      if (!this.S) return;
-      const r = this.view.canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
-      let best = -1, bd = (ev.pointerType === "touch" ? 22 : 12) ** 2;
-      for (const [i] of this.data.points.hover) {
-        const [x, y] = this.S(this.data.points.x[i], this.data.points.y[i]), d = (x - mx) ** 2 + (y - my) ** 2;
-        if (d < bd) { bd = d; best = i; }
-      }
-      this.setHover(best);
-    }
-    setHover(i) {
-      if (i === this.hover) return;
-      this.hover = i;
-      this.view.draw();
-      if (i < 0) { this.tip.hidden = true; return; }
-      const P = this.data.points, k = this.fit.assign[i];
-      this.tip.replaceChildren(tileDiv(this.sp, this.hoverTiles.get(i), this.spRows));
-      const text = el("div");
-      const who = el("span", "", "assigned to ");
-      who.append(Object.assign(el("em", "", `expert ${k + 1}`), {style: `color:${SLOTS[this.fit.slot[k]]}`}));
-      text.append(el("b", "", `activation ${fmt(P.a[i])}`), who);
-      this.tip.append(text);
-      const [x, y] = this.S(P.x[i], P.y[i]);
-      placeTip(this.tip, x, y, this.view.w, this.view.h);
-    }
-  }
-
   customElements.define("pfad-method", Method);
   customElements.define("pfad-plane", Plane);
-  customElements.define("pfad-edr", EDR);
   customElements.define("pfad-umap3d", Umap3d);
-  customElements.define("pfad-kdemo", KDemo);
 })();

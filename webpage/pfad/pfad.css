@@ -1,6 +1,3 @@
-@media screen {
-  :root { --width: 824px; }
-}
 .paper-head .eyebrow { text-transform: none; }
 .paper-subtitle {
   margin: .55rem 0 0;
@@ -31,17 +28,14 @@ pfad-projection canvas:focus-visible { outline: 1px solid var(--accent); }
   .specimens > div { grid-template-columns: 1fr; gap: 2px; margin-bottom: .6rem; }
 }
 /* Interactive figures (neurons.js) */
-pfad-method, pfad-plane, pfad-edr, pfad-umap3d, pfad-kdemo { display: block; max-width: 700px; margin: 0 auto; text-align: left; }
-pfad-method canvas, pfad-plane canvas, pfad-edr canvas, pfad-kdemo canvas { display: block; width: 100%; touch-action: pan-y; }
+pfad-method, pfad-plane, pfad-umap3d { display: block; margin: 0 auto; text-align: left; }
+pfad-method canvas, pfad-plane canvas { display: block; width: 100%; touch-action: pan-y; }
 .nf-stage { position: relative; }
 .nf-stage canvas { display: block; width: 100%; touch-action: pan-y; }
 pfad-plane canvas { aspect-ratio: 1.3; }
-pfad-kdemo canvas { aspect-ratio: 1.45; cursor: crosshair; }
 .nf-square { aspect-ratio: 1; }
 pfad-method .nf-square { cursor: crosshair; }
-pfad-edr .nf-pane:first-child canvas { cursor: pointer; }
-.nf-panes, .nf-edr { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: .6rem 0 0; }
-.nf-edr { grid-template-columns: repeat(3, 1fr); gap: .9rem; }
+.nf-panes { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: .6rem 0 0; }
 .nf-pane { min-width: 0; }
 .nf-pane-title { margin: 0 0 .25rem; color: var(--muted); font-size: .8rem; font-style: italic; text-align: left; }
 .nf-label { color: var(--muted); }
@@ -63,9 +57,6 @@ pfad-edr .nf-pane:first-child canvas { cursor: pointer; }
 .nf-tip li i { flex: none; width: .55em; height: .55em; border-radius: 50%; }
 .nf-tip li em { color: var(--muted); }
 .nf-tip > .nf-tile { width: 72px; flex: none; }
-.nf-presets { justify-content: flex-start; }
-.nf-preset { cursor: pointer; }
-.nf-edr-result { margin: .5rem 0 0; font-size: .9rem; text-align: left; }
 .nf-r2 { color: var(--muted); font-variant-numeric: tabular-nums; }
 .nf-r2 strong { color: var(--ink); }
 .nf-kslider input { width: 11rem; }
@@ -91,21 +82,27 @@ pfad-umap3d canvas:active { cursor: grabbing; }
 .nf-strips { margin: 1rem 0 0; }
 .nf-strip { display: grid; grid-template-columns: 9.5rem 1fr; gap: .8rem; align-items: center; margin: .45rem 0; transition: opacity .2s; }
 .nf-strip.nf-dim { opacity: .28; }
+button.nf-strip-head { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.nf-strip-head:hover span, button.nf-strip-head[aria-pressed="true"] span { text-decoration: underline; text-underline-offset: 2px; }
 .nf-strip-head span { display: block; font-size: .86rem; line-height: 1.25; }
 .nf-strip-head small { display: block; margin-top: .1rem; color: var(--muted); font-size: .72rem; line-height: 1.25; }
 .nf-strip-imgs { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 4px; }
 .nf-strip-imgs figure { margin: 0; }
 .nf-strip-imgs figcaption { margin: .1rem 0 0; color: var(--muted); font-size: .68rem; text-align: center; font-variant-numeric: tabular-nums; }
+.nf-strips.nf-many { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem 1.4rem; }
+.nf-strips.nf-many > .nf-strip:first-child { grid-column: 1 / -1; }
+.nf-many .nf-strip { grid-template-columns: 1fr; gap: 2px; margin: .25rem 0; }
+.nf-many .nf-strip-head { display: flex; align-items: baseline; gap: .5rem; }
+.nf-many .nf-strip-head small { margin: 0; }
+.nf-many .nf-strip-imgs figcaption { font-size: .62rem; }
 figure.neuron-figure > figcaption { max-width: 660px; margin: .75rem auto 0; text-align: left; }
 @media (max-width: 620px) {
   pfad-plane canvas { aspect-ratio: 1; }
-  pfad-umap3d canvas, pfad-kdemo canvas { aspect-ratio: 1.15; }
+  pfad-umap3d canvas { aspect-ratio: 1.15; }
   .nf-panes { grid-template-columns: 1fr; gap: .6rem; }
-  .nf-edr { grid-template-columns: 1fr 1fr; }
-  .nf-edr .nf-pane:first-child { grid-column: 1 / -1; max-width: 300px; justify-self: center; width: 100%; }
   .nf-readout { flex-wrap: wrap; }
+  .nf-strips.nf-many { grid-template-columns: 1fr; }
   .nf-strip { grid-template-columns: 1fr; gap: 2px; margin-bottom: .7rem; }
   .nf-strip-imgs { grid-template-columns: repeat(5, 1fr); }
-  pfad-kdemo .nf-strip-imgs { grid-template-columns: repeat(6, 1fr); gap: 3px; }
   .nf-panes .nf-square { aspect-ratio: 1.2; }
 }
