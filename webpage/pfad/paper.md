@@ -77,11 +77,20 @@ Only then do we look for words. We average the embeddings of the images with the
 
 ## How many experts? {#experts}
 
-How many experts a neuron needs is part of what PFAD reports. Figure 5 shows ResNet18 neuron `avgpool:203`, whose strongest activations include water towers, chickadees, and bicycles, fitted with one to twenty experts. With one expert, a single affine estimate covers every image, and the held-out R² is 0.36. Four experts reach 0.77, ten reach 0.91, and twenty reach 0.95. Beyond about ten, each new expert improves the fit only slightly and takes a small share of the images. PFAD stops adding experts when the held-out score reaches a target or stops improving; the fit of this neuron reported in the paper has four.
+How many experts a neuron needs is part of what PFAD reports, and the answer depends on how images are assigned to experts. Figures 5 and 6 show InceptionV1 neuron `mixed4e:55`, which responds to cars as well as to foxes, cats, and small dogs, fitted with one to ten experts on all 1.28 million ImageNet training images under two assignment settings. With one expert, a single affine estimate covers every image, and the R² on the ImageNet validation images is 0.50.
 
-<figure class="neuron-figure" id="resnet-experts">
-  <pfad-umap3d data-src="./data/resnet18_203" data-k="4"></pfad-umap3d>
-  <figcaption><strong>Figure 5.</strong> PFAD fits of ResNet18 neuron <code>avgpool:203</code> with one to twenty experts. All fits were precomputed on 40,000 of the 50,000 images and scored on the other 10,000, so the four-expert fit here differs somewhat from the one in the paper. The floor is a UMAP map of SigLIP2 embeddings, with 9,000 images in grey. Images with activation above 1.5σ rise to their activation and take their expert’s colour (a random 7,000 of about 12,000, plus the 300 strongest); paler points were assigned less decisively. An expert keeps its colour and number as others are added. Move the slider to change the number of experts, drag to turn the view, hover over a point to see its image, and click an expert’s name to show it alone. Below are the five highest activations and, for each expert, the five assigned images with the highest fitted responses.</figcaption>
+In Figure 5, each image is pulled strongly toward the prototype of its own expert (intra-expert weight 100). Images are then grouped mostly by appearance: the experts are visually coherent, with taxis, limousines, pool tables, birds, and kittens, but the R² levels off near 0.65.
+
+<figure class="neuron-figure" id="experts-intra">
+  <pfad-umap3d data-src="./data/inceptionv1_55_intra100" data-k="4"></pfad-umap3d>
+  <figcaption><strong>Figure 5.</strong> PFAD fits of InceptionV1 neuron <code>mixed4e:55</code> with one to ten experts and a strong pull toward each expert’s own prototype (intra-expert weight 100), fitted on 1.28 million ImageNet training images and scored on the 50,000 validation images. Expert names come from a vision-language model (Qwen3-VL-8B) shown the nine images with the highest fitted response for each expert. The floor is a UMAP map of SigLIP2 embeddings for about 51,000 training images, 9,000 of them shown in grey. Images more than 1.5 standard deviations above the mean activation rise to their activation and take their expert’s colour; paler points were assigned less decisively. An expert keeps its colour as others are added. Move the slider to change the number of experts, drag to turn the view, hover over a point to see its image, and click an expert’s name to show it alone. Below are the five highest activations and, for each expert, the five images with the highest fitted response.</figcaption>
+</figure>
+
+In Figure 6, there is no pull toward an expert’s own prototype; instead, images that resemble the prototypes of other experts are penalized (inter-expert weight 50). The assignment then follows reconstruction more closely. The R² reaches 0.75 with four experts and 0.91 with ten, but some experts mix patterns, such as cats with classic cars. With the weight used in the paper (5), the same neuron reaches 0.90 with three experts.
+
+<figure class="neuron-figure" id="experts-inter">
+  <pfad-umap3d data-src="./data/inceptionv1_55_inter50" data-k="4"></pfad-umap3d>
+  <figcaption><strong>Figure 6.</strong> As Figure 5, but without the pull toward an expert’s own prototype and with a penalty on images that resemble the prototypes of other experts (inter-expert weight 50). Expert colours are matched across numbers of experts within each figure, not between the two figures.</figcaption>
 </figure>
 
 ## Conclusion {#conclusion}

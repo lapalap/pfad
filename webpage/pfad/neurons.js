@@ -2,7 +2,7 @@
   // Interactive figures for the PFAD page. Data files in ./data are exported from the PFAD fits shown on the page.
   //   <pfad-method data-src="./data/synthetic">          how a fit grows experts, on a synthetic neuron
   //   <pfad-plane data-src="./data/inceptionv1_417">     two expert directions of a real neuron, with example images
-  //   <pfad-umap3d data-src="./data/resnet18_203">       UMAP floor, activation as height, one fit per number of experts
+  //   <pfad-umap3d data-src="./data/inceptionv1_55">     UMAP floor, activation as height, one fit per number of experts
   // Optional: data-names="a;b" (pfad-plane) overrides expert names; data-k (pfad-umap3d) sets the initial number of experts.
   const TAU = 2 * Math.PI;
   const INK = "#49423d", MUTED = "#66615f", LINE = "#d5d0cc", GREY = "#a39b95";
@@ -588,8 +588,8 @@
       const order = f.slot.map((s, k) => [s, k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
       this.rows = new Map();
       const rows = order.map(k => {
-        const r = this.strip(`Expert ${f.slot[k] + 1}`, `${Math.round(100 * f.usage[k])}% of images`, f.examples[k],
-          PALETTE[f.slot[k] % PALETTE.length], () => this.isolate(k));
+        const r = this.strip(this.label(k), `expert ${f.slot[k] + 1} · ${Math.round(100 * f.usage[k])}% of images`,
+          f.examples[k], PALETTE[f.slot[k] % PALETTE.length], () => this.isolate(k));
         this.rows.set(k, r);
         return r;
       });
@@ -601,6 +601,7 @@
       this.cancel?.();
       this.cancel = animate(450, t => { this.t = t; this.view.draw(); }, () => { this.prevCol = null; });
     }
+    label(k) { return this.fit.names?.[k] || `Expert ${this.fit.slot[k] + 1}`; }
     isolate(k) {
       this.isolated = this.isolated === k ? -1 : k;
       for (const [j, r] of this.rows) {
@@ -636,7 +637,7 @@
       this.tip.replaceChildren(tileDiv(this.sp, this.hoverTiles.get(i), this.spRows));
       const text = el("div");
       const who = el("span", "", "assigned to ");
-      who.append(Object.assign(el("em", "", `expert ${s + 1}`), {style: `color:${PALETTE[s % PALETTE.length]}`}));
+      who.append(Object.assign(el("em", "", this.label(k)), {style: `color:${PALETTE[s % PALETTE.length]}`}));
       text.append(el("b", "", `activation ${fmt(P.a[i])}`), who);
       this.tip.append(text);
       placeTip(this.tip, this.sx[i], this.sy[i], this.view.w, this.view.h);
