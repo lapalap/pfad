@@ -16,6 +16,7 @@
   const FADE = [16.5, 18.5];  // lights fade and colours return before the next loop
   const LOOP = 19.5;
   const RINGS = [28, 56, 84, 112];
+  const RAYS = 11;            // light rays per lamp, through the silhouette outline
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (time, start, end) => {
@@ -137,6 +138,15 @@
           for (let i = 0; i < us.length; i++) us[i] = across[i] + travel[i] * slope;
           return L.raster.accumulate(us, zs);
         };
+        // rays: the outermost point of the silhouette in each of RAYS angular sectors around its centre
+        const ca = across.reduce((t, v) => t + v, 0) / across.length, cz = zs.reduce((t, v) => t + v, 0) / zs.length;
+        const best = new Array(RAYS).fill(-1), far = new Array(RAYS).fill(0);
+        for (let i = 0; i < across.length; i++) {
+          const da = across[i] - ca, dz = (zs[i] - cz) * 1.25, r = Math.hypot(da, dz);
+          const sector = Math.floor(((Math.atan2(dz, da) + Math.PI) / TAU) * RAYS) % RAYS;
+          if (r > far[sector]) { far[sector] = r; best[sector] = i; }
+        }
+        L.rays = best.filter(i => i >= 0).map(i => ({across: across[i], along: coords(k, sample[i])[1], z: zs[i], p: sample[i]}));
         const aligned = L.aligned = L.project(0).slice();
         const filled = Array.from(aligned).filter(v => v > 0).sort((a, b) => a - b);
         L.reference = filled[Math.floor(.85 * filled.length)];
@@ -221,6 +231,27 @@
               const across = L.range[0] + (col + .5) * CELL;
               const z = (rows - row - .5) * CELL;
               dot(strength >= .61 ? solid : soft, P(...toWorld(k, across, WALL, z)));
+            }
+          }
+          // rays: lamp -> silhouette edge point -> wall, drawn out as the light comes on
+          const reach = ease(time, L.on[0], L.on[1] + .5), travel = ease(time, L.on[1] - .2, L.on[1] + 1.4);
+          const slope = Math.tan(phi);
+          ctx.lineWidth = .8 * pixel;
+          ctx.strokeStyle = L.color;
+          for (const r of L.rays) {
+            const at = P(r.p.x, r.p.y, r.p.z);
+            const hit = P(...toWorld(k, r.across + (WALL - r.along) * slope, WALL, r.z));
+            ctx.globalAlpha = .34 * power;
+            ctx.beginPath(); ctx.moveTo(...lamp); ctx.lineTo(mix(lamp[0], at[0], reach), mix(lamp[1], at[1], reach)); ctx.stroke();
+            if (travel > 0) {
+              ctx.globalAlpha = .6 * power;
+              ctx.setLineDash([3 * pixel, 2.5 * pixel]);
+              ctx.beginPath(); ctx.moveTo(...at); ctx.lineTo(mix(at[0], hit[0], travel), mix(at[1], hit[1], travel)); ctx.stroke();
+              ctx.setLineDash([]);
+              if (travel === 1) {
+                ctx.globalAlpha = .85 * power; ctx.fillStyle = L.color;
+                ctx.beginPath(); ctx.arc(hit[0], hit[1], 1.8 * pixel, 0, TAU); ctx.fill();
+              }
             }
           }
           ctx.fillStyle = L.shadow;

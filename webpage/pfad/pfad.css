@@ -159,6 +159,16 @@ pfad-plane .nf-plane-field canvas { position: absolute; inset: 0; width: 100%; h
   .nf-plane-rows { display: contents; }
   .nf-plane-field { grid-row: 2; aspect-ratio: 1.2; }
 }
+pfad-plane .nf-card { border-left: 0; border-radius: 9px; padding: .5rem .65rem .35rem;
+  background: color-mix(in srgb, var(--c, #a39b95) 6%, var(--paper));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c, #a39b95) 24%, transparent), var(--shadow); }
+pfad-plane .nf-card-name { font-weight: 600; color: color-mix(in srgb, var(--c, var(--ink)) 82%, var(--ink)); }
+pfad-plane .nf-card-name::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .42em;
+  border-radius: 50%; background: var(--c, #a39b95); vertical-align: .06em; }
+pfad-plane .nf-card-head small { padding: .02rem .42rem; border-radius: 99px; background: color-mix(in srgb, var(--c, #a39b95) 14%, transparent);
+  color: color-mix(in srgb, var(--c, var(--muted)) 75%, var(--ink)); font-weight: 600; }
+pfad-plane .nf-tile { border-radius: 4px; }
+pfad-plane .nf-plane-field { border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
 .nf-plane-reveal { visibility: hidden; opacity: var(--reveal, 0); }
 .nf-plane-reveal.nf-revealed { visibility: visible; }
 #method-demo.nf-wide { --fw-max: 940px; }
@@ -166,16 +176,20 @@ pfad-method { container-type: inline-size; }
 pfad-method .nf-method-bar, pfad-method .nf-method-footer { justify-content: space-between; }
 .nf-method-steps, .nf-method-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .nf-method-bar .nf-plane-playback { min-width: 0; }
-.nf-method-panes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.6rem; }
-.nf-method-canvas { height: clamp(12rem, 27cqw, 16rem); }
+.nf-method-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 1.6rem; }
+.nf-method-grid .nf-side-head { margin: .3rem 0 .3rem; }
+.nf-method-hist { aspect-ratio: 1 / 1.02; }
+.nf-method-view { aspect-ratio: 1.6 / 1; }
+.nf-method-fit { margin: .7rem 0 .2rem; padding-top: .4rem; border-top: 1px solid var(--line); }
+pfad-method canvas.nf-method-bars { height: 6.2rem; cursor: pointer; }
+.nf-kpane canvas { cursor: crosshair; }
+@container (max-width: 600px) { .nf-method-grid { grid-template-columns: minmax(0, 1fr); gap: .4rem; } .nf-method-hist { aspect-ratio: 1.7; } .nf-method-view { aspect-ratio: 1.1; } }
 .nf-method-legend { justify-content: center; gap: .3rem .8rem; font-size: .75rem; color: var(--muted); }
 .nf-method-legend span { display: inline-flex; gap: .3em; align-items: center; }
 .nf-method-legend i { width: .75em; height: .55em; }
-.nf-method-legend span:first-child i { height: 0; width: 1em; border-bottom: 1.5px dashed var(--ink); }
 .nf-method-footer { margin-top: .65rem; border-top: 1px solid var(--line); padding-top: .55rem; }
 @container (max-width: 550px) {
-  .nf-method-panes { grid-template-columns: 1fr; gap: 0; }
-  .nf-method-canvas { height: 11rem; }
+  .nf-method-grid { gap: .6rem; }
 }
 section.example + section.example { margin-top: 3.2rem; }
 /* evaluation: CoSy table and the monosemanticity bar chart */
@@ -204,3 +218,6 @@ figure.nf-table > figcaption { max-width: 660px; margin: 0 auto .35rem; text-ali
 .nf-hbar.nf-neg .nf-hbar-track i { background: #b36332; border-radius: 4px 0 0 4px; }
 .nf-hbar:hover .nf-hbar-track i { filter: brightness(1.12); }
 @media (max-width: 620px) { .nf-hbar { grid-template-columns: 7.2rem 1fr 3rem; gap: .45rem; } .nf-hbars { font-size: .8rem; } }
+/* KaTeX stacks (fractions, sums, multi-line blocks) lay invisible boxes over their neighbours; let hovers reach the variables */
+.katex .vlist, .katex svg { pointer-events: none; }
+.katex [data-variable], .katex [data-variable] .vlist { pointer-events: auto; }

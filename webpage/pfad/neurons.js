@@ -7,6 +7,7 @@
   const TAU = 2 * Math.PI;
   const INK = "#49423d", MUTED = "#66615f", LINE = "#d5d0cc", GREY = "#a39b95";
   const COPPER = "#b36332", TEAL = "#357981", GREEN = "#5f7f3a", PLUM = "#7b5a92";
+  const FIT_COLORS = ["#c0453a", "#d9a21f", "#4f8f3a"];   // method figure: K = 1, 2, 3 (red, yellow, green)
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const fmt = v => `${v.toFixed(1)}σ`;
@@ -151,271 +152,289 @@
   class Method extends Figure {
     async build() {
       const D = this.data = await loadJSON(this.dataset.src);
-      this.colors = [TEAL, COPPER, PLUM];
-      this.names = ["Expert A", "Expert B", "Expert C"];
-      this.K = 0;
-      this.weights = [1, 0, 0, 0];
+      const order = ["dog", "car", "bridge", "all"];
+      this.n = D.a.length;
+      this.amax = Math.max(...D.a);
       this.hover = -1;
-      this.min = Math.floor(Math.min(...D.a));
-      this.max = Math.ceil(Math.max(...D.a));
-      this.threshold = this.min;
-      this.bins = 32;
-      // Preserve the names of corresponding regimes across independently fitted models.
-      this.slots = D.fits.map(f => f.concept_of.map(name => ({all: 0, car: 0, dog: 1, bridge: 2})[name]));
-      this.states = [this.geometry(null), ...D.fits.map(f => this.geometry(f))];
-      this.binCounts();
+      this.cur = -1; this.prev = -1; this.t = 1; this.appear = 0;
+      this.yaw = -.75; this.pitch = .42;
+      // experts of each fit in a fixed order (dog, car, bridge), so axes A, B, C keep their meaning
+      this.fits = D.fits.map(f => {
+        const slots = f.concept_of.map((name, k) => [order.indexOf(name), k]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+        const colors = f.concept_of.map(name => ({dog: TEAL, car: COPPER, bridge: PLUM})[name] || "#8c837d");
+        const est = f.pred.map(row => slots.map(k => row[k]));         // estimates in axis order
+        const letters = slots.map(k => ({dog: "A", car: "B", bridge: "C"})[f.concept_of[k]] || "A");
+        return {...f, slots, colors, est, letters};
+      });
+      const flat = this.fits.flatMap(f => f.est.flat()).sort((p, q) => p - q);
+      this.lo = Math.min(0, flat[Math.floor(.002 * flat.length)]); this.hi = flat[Math.floor(.995 * flat.length)];
 
       const bar = el("div", "nf-bar nf-method-bar");
-      const steps = el("div", "nf-method-steps");
-      this.buttons = ["Observed", "K = 1", "K = 2", "K = 3"].map((label, k) => {
-        const button = el("button", "nf-step", label);
-        button.type = "button";
-        button.onclick = () => { this.stop(); this.select(k); };
-        steps.append(button);
-        return button;
-      });
-      this.play = el("button", "nf-plane-playback");
+      this.chips = chipBar(this.fits.map((f, j) => ({label: `K = ${f.K}`, color: FIT_COLORS[j]})), j => this.goTo(j));
+      this.play = el("button", "nf-plane-playback", "Replay");
       this.play.type = "button";
-      this.play.onclick = () => {
-        if (this.auto) this.stop();
-        else { if (this.K === 3) this.select(0); this.start(); }
+      this.play.onclick = () => this.run();
+      bar.append(this.chips.bar, this.play);
+
+      const grid = el("div", "nf-method-grid");
+      const pane = (title, note) => {
+        const p = el("div", "nf-pane nf-stage");
+        const head = el("div", "nf-side-head");
+        const span = el("span", "", title), small = el("small", "", note);
+        head.append(span, small); p.append(head); grid.append(p);
+        return {p, span, small};
       };
-      bar.append(steps, this.play);
-      const panes = el("div", "nf-method-panes");
-      const left = el("div", "nf-pane nf-stage"), right = el("div", "nf-pane");
-      this.spaceTitle = el("div", "nf-side-head");
-      left.append(this.spaceTitle);
-      const chartTitle = el("div", "nf-side-head");
-      chartTitle.append(el("span", "", "Activation distribution"));
-      right.append(chartTitle);
-      this.space = stage(left, "nf-method-canvas", (c,w,h) => this.drawSpace(c,w,h));
-      this.hist = stage(right, "nf-method-canvas", (c,w,h) => this.drawHist(c,w,h));
-      for (const plot of [this.space, this.hist]) plot.canvas.setAttribute("role", "img");
-      this.legend = el("div", "nf-method-legend");
-      right.append(this.legend);
-      panes.append(left, right);
+      const target = pane("Target", "activation of every image");
+      this.hist = stage(target.p, "nf-method-hist", (c, w, h) => this.drawHist(c, w, h));
+      this.hist.canvas.setAttribute("role", "img");
+      this.hist.canvas.setAttribute("aria-label", "Histogram of the synthetic neuron's activations, split by the expert each image is assigned to.");
+      this.viewPane = pane("PFAD", "");
+      this.viewPane.p.classList.add("nf-kpane");
+      this.view = stage(this.viewPane.p, "nf-method-view", (c, w, h) => this.drawView(c, w, h));
+      this.view.canvas.setAttribute("role", "img");
+      this.view.screen = new Float32Array(2 * this.n).fill(-1e4);
+      this.view.canvas.addEventListener("pointermove", e => this.pick(e));
+      this.view.canvas.addEventListener("pointerenter", () => { this.paused = true; });
+      this.view.canvas.addEventListener("pointerleave", () => { this.paused = false; this.setHover(-1); this.spin(); });
       this.tip = el("div", "nf-tip nf-tip-text");
       this.tip.hidden = true;
-      left.append(this.tip);
-      this.space.canvas.onpointermove = e => {
-        const rect = this.space.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left, y = e.clientY - rect.top;
-        let best = -1, distance = 80;
-        this.screen.forEach(([px,py], i) => {
-          const d = (x-px)**2 + (y-py)**2;
-          if (D.a[i] >= this.threshold && d < distance) { best = i; distance = d; }
-        });
-        this.hover = best; this.space.draw();
-        if (best < 0) { this.tip.hidden = true; return; }
-        this.tip.replaceChildren(el("b", "", `Observed ${D.a[best].toFixed(2)}`));
-        const f = D.fits[this.K - 1];
-        f?.pred[best].forEach((value,k) => {
-          this.tip.append(el("span", "", `${this.names[this.slots[this.K-1][k]]}  ${value.toFixed(2)}${k === f.assign[best] ? " · assigned" : ""}`));
-        });
-        placeTip(this.tip, x, y + this.space.canvas.offsetTop, left.clientWidth, left.clientHeight);
-      };
-      this.space.canvas.onpointerleave = () => { this.hover = -1; this.tip.hidden = true; this.space.draw(); };
+      grid.append(this.tip);
 
-      const footer = el("div", "nf-bar nf-method-footer");
-      const filter = el("label", "nf-slider");
-      const slider = el("input"), output = el("output", "", "All");
-      Object.assign(slider, {type:"range", min:this.min, max:Math.floor(Math.max(...D.a)), step:.25, value:this.min});
-      slider.oninput = () => {
-        this.threshold = +slider.value; output.textContent = this.threshold === this.min ? "All" : slider.value;
-        this.stop(); this.hover = -1; this.tip.hidden = true;
-        this.binCounts(); this.draw();
-      };
-      filter.append("Observed activation ≥ ", slider, output);
-      this.fitText = el("span", "nf-r2");
-      footer.append(filter, this.fitText);
-      this.append(bar, panes, footer);
-      this.select(0);
-      this.stop();
-      const observer = new IntersectionObserver(([e]) => {
-        this.visible = e.isIntersecting;
-        if (this.visible && !this.seen) { this.seen = true; if (!reduced.matches) this.start(); }
-        if (this.auto) this.schedule();
-      }, {threshold:.25});
-      observer.observe(this);
-    }
+      const fitBox = el("div", "nf-method-fit");
+      this.bars = stage(fitBox, "nf-method-bars", (c, w, h) => this.drawBars(c, w, h));
+      this.bars.canvas.setAttribute("role", "img");
+      this.bars.canvas.setAttribute("aria-label", `Held-out R² for one, two and three experts: ${this.fits.map(f => f.val_r2.toFixed(2)).join(", ")}. The target is ${D.tau}.`);
+      this.bars.canvas.addEventListener("click", e => {
+        const r = this.bars.canvas.getBoundingClientRect(), j = Math.floor((e.clientY - r.top - this.barTop) / this.barRow);
+        if (j >= 0 && j < this.fits.length) this.goTo(j);
+      });
+      this.legend = el("div", "nf-method-legend");
+      this.append(bar, grid, fitBox, this.legend);
+      this.setTitle();
 
-    geometry(f) {
-      const D = this.data, k = f?.K || 0;
-      const slots = k ? this.slots[k-1] : [];
-      const colors = D.a.map((_, i) => k ? this.colors[slots[f.assign[i]]] : GREY);
-      if (k < 2) {
-        const values = k ? f.pred.map(row => row[0]) : D.a;
-        const stacks = new Map(), nb = 62;
-        const points = values.map(v => {
-          const bin = Math.floor((v-this.min)/(this.max-this.min)*nb);
-          const j = stacks.get(bin) || 0; stacks.set(bin, j+1);
-          return [(v-this.min)/(this.max-this.min), (j % 2 ? 1 : -1)*Math.ceil(j/2)];
-        });
-        const height = Math.max(...stacks.values());
-        return {points:points.map(([x,y]) => [.08+.84*x,.51+y*.62/height]), colors,
-          axes:[[[.065,.51],[.94,.51],k ? "A" : "y", k ? this.colors[0] : INK]]};
-      }
-      const basis = k === 2 ? [[1,0],[0,-1]] : [[.90,.32],[-.65,.43],[0,-1]];
-      const project = coords => coords.reduce(([x,y],v,j) => [x+v*basis[j][0],y+v*basis[j][1]], [0,0]);
-      const scores = f.pred.map(row => {
-        const coords = Array(k);
-        row.forEach((value, j) => { coords[slots[j]] = value; });
-        return coords;
-      });
-      const cloud = scores.map(project);
-      const axes = basis.map(([dx,dy],j) => {
-        const max = Math.max(...scores.map(row => row[j]), 1) * 1.08;
-        return [[0,0], [max*dx,max*dy], "ABC"[j], this.colors[j]];
-      });
-      const extent = [[0,0], ...cloud, ...axes.map(axis => axis[1])];
-      const xs = extent.map(p=>p[0]), ys = extent.map(p=>p[1]);
-      const x0 = Math.min(...xs), y0 = Math.min(...ys);
-      const width = Math.max(...xs)-x0, height = Math.max(...ys)-y0;
-      const scale = Math.min(.82/width,.82/height);
-      const norm = ([x,y]) => [.5+(x-x0-width/2)*scale, .5+(y-y0-height/2)*scale];
-      // A section perpendicular to score axis j has a constant expert estimate.
-      // Use the same score on each axis so the line in 2D becomes a plane in 3D.
-      const slices = basis.map((_,j) => {
-        const offsets = k === 2 ? [[0], [1.35]] : [[0,0], [1.35,0], [1.35,1.35], [0,1.35]];
-        return offsets.map(values => {
-          let next = 0;
-          return norm(project(basis.map((_,axis) => axis === j ? 2 : values[next++])));
-        });
-      });
-      return {points:cloud.map(norm), colors, slices,
-        axes:axes.map(([o,v,n,col]) => [norm(o),norm(v),n,col])};
+      new IntersectionObserver(([e]) => {
+        this.onscreen = e.isIntersecting;
+        if (this.onscreen && !this.seen) { this.seen = true; this.run(); }
+        this.spin();
+      }, {threshold: .3}).observe(this);
+      this.draw();
     }
-
-    binCounts() {
-      const D = this.data;
-      const empty = () => Array(this.bins).fill(0);
-      const bin = v => clamp(Math.floor((v-this.min)/(this.max-this.min)*this.bins),0,this.bins-1);
-      this.observed = empty();
-      this.histograms = [[], ...D.fits.map(f => f.g.map(empty))];
-      D.a.forEach((v,i) => {
-        if (v < this.threshold) return;
-        this.observed[bin(v)]++;
-        D.fits.forEach((f,j) => {
-          const e = f.assign[i], slot = this.slots[j][e];
-          this.histograms[j+1][slot][bin(f.pred[i][e])]++;
-        });
-      });
-      const totals = this.histograms.slice(1).flatMap(rows => this.observed.map((_,b) => rows.reduce((a,row) => a+row[b],0)));
-      this.histMax = Math.max(1,...this.observed,...totals);
-    }
-    start() { this.auto = true; this.play.textContent = "Pause"; this.schedule(); }
-    stop() {
-      this.auto = false; clearTimeout(this.timer);
-      this.play.textContent = this.K === 3 ? "Replay" : "Play";
-    }
-    schedule() {
-      clearTimeout(this.timer);
-      if (!this.visible) return;
-      this.timer = setTimeout(() => {
-        this.select(Math.min(3,this.K+1));
-        if (this.K === 3) this.stop(); else this.schedule();
-      }, 3000);
-    }
-    select(k) {
-      this.cancel?.();
-      this.K = k;
-      this.hover = -1; this.tip.hidden = true;
-      const start = this.weights.slice();
-      this.buttons.forEach((button,j) => button.setAttribute("aria-pressed",String(k===j)));
-      this.spaceTitle.replaceChildren(el("span", "", k ? "Expert estimates" : "Observed activations"),
-        el("small", "", k ? `${k}D reconstruction` : "1D sample"));
-      this.space.canvas.setAttribute("aria-label",k ? `Images plotted by their estimates from ${k} experts, colored by assignment.` : "Measured activations along a single axis.");
-      this.hist.canvas.setAttribute("aria-label",k ? "Observed activation counts compared with reconstructed counts, stacked by assigned expert." : "Counts of measured activations.");
+    setTitle() {
+      const j = this.cur, f = this.fits[Math.max(j, 0)];
+      this.chips.set(j);
+      this.viewPane.span.textContent = j < 0 ? "PFAD" : `K = ${f.K}`;
+      this.viewPane.small.textContent = j < 0 ? "" : ["one expert: every image on one line", "two experts: every image in a plane",
+        "three experts: every image in 3-D"][j];
+      this.view.canvas.setAttribute("aria-label", j < 0 ? "PFAD view, empty until the animation starts." : f.K === 1
+        ? "Every image placed by the single expert's estimate." : `Every image placed by its ${f.K} expert estimates, colored by assigned expert.`);
       this.legend.replaceChildren();
-      const key = (name, color) => {
-        const span = el("span", "", name);
-        const mark = el("i"); if (color) mark.style.background = color;
-        span.prepend(mark); this.legend.append(span);
-      };
-      key("Observed");
-      for (let j=0;j<k;j++) key(this.names[j], this.colors[j]);
-      const r2 = this.data.fits[k-1]?.val_r2;
-      if (k) this.fitText.replaceChildren("Held-out R² ", el("strong","",r2.toFixed(2)), ` / target ${this.data.tau.toFixed(2)}`);
-      else this.fitText.textContent = "Before fitting";
-      if (!this.auto) this.play.textContent = k === 3 ? "Replay" : "Play";
-      if (start[k] === 1) { this.draw(); return; }
-      this.cancel = animate(700,t => {
-        this.weights = start.map((v,j) => v*(1-t)+(k===j ? t : 0));
-        this.draw();
+      if (j < 1) { const s = el("span", "", "one expert, all images"), mark = el("i"); mark.style.background = "#8c837d"; s.prepend(mark); this.legend.append(s); return; }
+      f.slots.forEach((k, a) => {
+        const s = el("span", "", `expert ${f.letters[a]}`), mark = el("i");
+        mark.style.background = f.colors[k]; s.prepend(mark); this.legend.append(s);
       });
     }
-    draw() { this.space.draw(); this.hist.draw(); }
-
-    drawSpace(c,w,h) {
-      const active = this.weights.map((weight,j) => ({weight, state:this.states[j]})).filter(s => s.weight>0);
-      const px = ([x,y]) => [14+x*(w-28),10+y*(h-26)];
-      for (const {weight,state} of active) {
-        state.slices?.forEach((section,j) => {
-          c.beginPath();
-          section.forEach((v,i) => i ? c.lineTo(...px(v)) : c.moveTo(...px(v)));
-          if (section.length > 2) {
-            c.closePath(); c.fillStyle=this.colors[j]; c.globalAlpha=.07*weight; c.fill();
+    // K = 1, then morph to K = 2, then to K = 3, which keeps turning
+    run() {
+      this.cancel?.(); clearTimeout(this.timer);
+      this.cur = -1; this.prev = -1; this.t = 1; this.appear = 0;
+      if (reduced.matches) { this.cur = 2; this.appear = 1; this.setTitle(); this.draw(); return; }
+      this.setTitle(); this.draw();
+      this.timer = setTimeout(() => {
+        this.cur = 0; this.setTitle();
+        this.cancel = animate(700, t => { this.appear = t; this.draw(); });
+        this.timer = setTimeout(() => { this.goTo(1, true);
+          this.timer = setTimeout(() => this.goTo(2, true), 2600); }, 2200);
+      }, 400);
+    }
+    goTo(j, auto) {
+      if (!auto) clearTimeout(this.timer);
+      if (j === this.cur && this.appear === 1) return;
+      this.cancel?.();
+      this.prev = this.appear > 0 ? this.cur : -1; this.cur = j; this.appear = 1;
+      this.setTitle();
+      this.cancel = animate(1100, t => { this.t = t; this.draw(); }, () => this.spin());
+    }
+    spin() {
+      if (this.spinReq || !this.onscreen || this.paused || reduced.matches) return;
+      let last = performance.now();
+      const tick = now => {
+        this.spinReq = 0;
+        if (!this.onscreen || this.paused || this.cur !== 2) return;
+        this.yaw += Math.min(now - last, 50) * 2.2e-4; last = now;
+        this.view.draw();
+        this.spinReq = requestAnimationFrame(tick);
+      };
+      this.spinReq = requestAnimationFrame(tick);
+    }
+    draw() { this.hist.draw(); this.view.draw(); this.bars.draw(); }
+    pick(e) {
+      const s = this.view, r = s.canvas.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      let best = -1, bd = (e.pointerType === "touch" ? 20 : 10) ** 2;
+      for (let i = 0; i < this.n; i++) {
+        const d = (s.screen[2 * i] - x) ** 2 + (s.screen[2 * i + 1] - y) ** 2;
+        if (d < bd) { bd = d; best = i; }
+      }
+      this.setHover(best, x + s.canvas.offsetLeft + this.viewPane.p.offsetLeft, y + s.canvas.offsetTop + this.viewPane.p.offsetTop);
+    }
+    setHover(i, x, y) {
+      if (i === this.hover && i < 0) return;
+      this.hover = i;
+      this.view.draw();
+      if (i < 0 || this.cur < 0) { this.tip.hidden = true; return; }
+      const f = this.fits[this.cur];
+      this.tip.replaceChildren(el("b", "", `activation ${this.data.a[i].toFixed(2)}`));
+      f.est[i].forEach((v, a) => {
+        const k = f.slots[a];
+        const line = el("span", "", `${f.K === 1 ? "estimate" : `expert ${f.letters[a]}`}  ${v.toFixed(2)}${f.K > 1 && f.assign[i] === k ? "  · assigned" : ""}`);
+        line.style.color = f.K > 1 ? f.colors[k] : INK;
+        this.tip.append(line);
+      });
+      placeTip(this.tip, x, y, this.clientWidth, this.clientHeight);
+    }
+    // screen positions of every image under fit j, plus a function drawing that fit's axes
+    layout(j, w, h) {
+      const f = this.fits[j], E = f.est, lo = this.lo, hi = this.hi, pos = new Float32Array(2 * this.n);
+      const c0 = () => this.ctx;
+      let P, axes, floor = null;
+      if (f.K === 1) {
+        if (!f.swarm) {
+          const nb = 90, stacks = new Map();
+          f.swarm = E.map(([v]) => { const b = Math.floor((clamp(v, lo, hi) - lo) / (hi - lo) * nb); const q = stacks.get(b) || 0; stacks.set(b, q + 1); return (q % 2 ? 1 : -1) * Math.ceil(q / 2); });
+          f.swarmMax = Math.max(...stacks.values()) / 2 + 1;
+        }
+        const L = 24, R = 24, y0 = h * .55;
+        P = i => [L + (E[i][0] - lo) / (hi - lo) * (w - L - R), y0 - f.swarm[i] * Math.min(3, h * .4 / f.swarmMax)];
+        axes = a => {
+          const c = c0(); arrow(c, L - 4, y0, w - R + 6, y0, INK, 1.3, a * .8);
+          c.textAlign = "right"; c.textBaseline = "top"; halo(c, "estimate of expert A", w - R + 6, y0 + 10, INK, "600", a);
+        };
+      } else if (f.K === 2) {
+        const pad = 26, side = Math.min(w, h) - 2 * pad, ox = (w - side) / 2, oy = (h + side) / 2;
+        const X = v => ox + (v - lo) / (hi - lo) * side, Y = v => oy - (v - lo) / (hi - lo) * side;
+        P = i => [X(E[i][0]), Y(E[i][1])];
+        axes = a => f.slots.forEach((k, ax) => {
+          const c = c0(), col = f.colors[k];
+          const [x0, y0, x1, y1] = ax === 0 ? [X(lo), Y(0), X(hi) + 8, Y(0)] : [X(0), Y(lo), X(0), Y(hi) - 8];
+          arrow(c, x0, y0, x1, y1, col, 1.5, a);
+          c.textAlign = ax === 0 ? "right" : "left"; c.textBaseline = ax === 0 ? "top" : "middle";
+          halo(c, f.letters[ax], ax === 0 ? x1 : x1 + 6, ax === 0 ? y1 + 5 : y1 + 2, col, "600", a);
+        });
+      } else {
+        const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+        const span = Math.max(hi, -lo) * 1.05, sc = Math.min(w, h) * .44 / span;
+        const pr = (x, y, z) => [w / 2 + (x * cy - y * sy) * sc, h * .56 - (z * cp - (x * sy + y * cy) * sp) * sc];
+        P = i => pr(...E[i]);
+        floor = a => {                       // faint grid on the A-B floor, so the turning reads as depth
+          const c = c0(), g = hi * 1.05, n = 4;
+          c.globalAlpha = .5 * a; c.strokeStyle = LINE; c.lineWidth = 1;
+          for (let q = 0; q <= n; q++) {
+            const v = lo + (g - lo) * q / n;
+            for (const [p0, p1] of [[[v, lo, 0], [v, g, 0]], [[lo, v, 0], [g, v, 0]]]) {
+              const [x0, y0] = pr(...p0), [x1, y1] = pr(...p1);
+              c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+            }
           }
-          c.setLineDash(section.length === 2 ? [3,3] : []);
-          c.lineWidth=1; c.strokeStyle=this.colors[j]; c.globalAlpha=.48*weight; c.stroke();
-          c.setLineDash([]);
+          c.globalAlpha = 1;
+        };
+        axes = a => f.slots.forEach((k, ax) => {
+          const c = c0(), col = f.colors[k], e = [0, 0, 0], m = [0, 0, 0];
+          e[ax] = hi * 1.05; m[ax] = lo;
+          const [x0, y0] = pr(...m), [x1, y1] = pr(...e);
+          arrow(c, x0, y0, x1, y1, col, 1.5, a);
+          c.textAlign = "center"; c.textBaseline = "bottom";
+          halo(c, f.letters[ax], x1, y1 - 4, col, "600", a);
         });
       }
-      this.screen = this.data.a.map((v,i) => {
-        let x=0, y=0;
-        for (const {weight,state} of active) {
-          x += state.points[i][0]*weight; y += state.points[i][1]*weight;
-        }
-        const pos = px([x,y]);
-        if (v >= this.threshold) dot(c,...pos,1.9,this.states[this.K].colors[i],.53);
-        return pos;
-      });
-      for (const {weight,state} of active) {
-        for (const [o,v,name,col] of state.axes) {
-          const [x,y] = px(v);
-          arrow(c,...px(o),x,y,col,1.25,weight*.83);
-          c.textAlign="center"; c.textBaseline="bottom";
-          halo(c,name,x,y-4,col,"600",weight);
-        }
-      }
-      ring(c,this.screen[this.hover]);
+      for (let i = 0; i < this.n; i++) { const [x, y] = P(i); pos[2 * i] = x; pos[2 * i + 1] = y; }
+      return {pos, axes, floor};
     }
-    drawHist(c,w,h) {
-      const L=29, R=12, T=25, B=h-33, pw=w-L-R;
-      const X = i => L+i/this.bins*pw;
-      const Y = count => B-(B-T)*count/this.histMax;
-      const trace = counts => {
-        c.moveTo(L,Y(counts[0]));
-        counts.forEach((v,i) => { c.lineTo(X(i),Y(v)); c.lineTo(X(i+1),Y(v)); });
-      };
-      c.lineWidth=1; c.strokeStyle=LINE; c.globalAlpha=1;
-      c.beginPath(); c.moveTo(L,T); c.lineTo(L,B); c.lineTo(w-R,B); c.stroke();
-      c.fillStyle=MUTED; c.textAlign="left"; c.textBaseline="bottom"; c.fillText("Images", L, T-4);
-      c.textAlign="right"; c.textBaseline="middle";
-      for (const n of new Set([0, Math.round(this.histMax/2), this.histMax])) c.fillText(String(n),L-4,Y(n));
-      const sums = this.colors.map(() => Array(this.bins).fill(0));
-      this.histograms.slice(1).forEach((rows,f) => rows.forEach((bins,k) => bins.forEach((n,b) => {
-        sums[k][b] += n*this.weights[f+1];
-      })));
-      let lower = Array(this.bins).fill(0);
-      sums.forEach((row,k) => {
-        if (!row.some(n=>n>0)) return;
-        const upper = row.map((n,b) => n+lower[b]);
-        c.beginPath(); trace(upper);
-        for (let b=this.bins-1;b>=0;b--) { c.lineTo(X(b+1),Y(lower[b])); c.lineTo(X(b),Y(lower[b])); }
-        c.closePath(); c.fillStyle=this.colors[k]; c.globalAlpha=.68; c.fill();
-        lower=upper;
-      });
-      c.beginPath(); trace(this.observed);
-      if (this.weights[0]) {
-        c.save(); c.lineTo(X(this.bins),B); c.lineTo(L,B); c.closePath();
-        c.fillStyle=GREY; c.globalAlpha=.32*this.weights[0]; c.fill(); c.restore();
-        c.beginPath(); trace(this.observed);
+    color(j, i) { const f = this.fits[j]; return f.K === 1 ? "#8c837d" : f.colors[f.assign[i]]; }
+    drawView(c, w, h) {
+      const s = this.view;
+      this.ctx = c;
+      if (this.cur < 0) { s.screen.fill(-1e4); return; }
+      const A = this.layout(this.cur, w, h), t = this.prev >= 0 ? this.t : 1;
+      const B = t < 1 ? this.layout(this.prev, w, h) : null;
+      B?.floor?.(1 - t); A.floor?.(t * this.appear);
+      for (let i = 0; i < this.n; i++) {
+        let x = A.pos[2 * i], y = A.pos[2 * i + 1], col = this.color(this.cur, i);
+        if (B) { x = B.pos[2 * i] + (x - B.pos[2 * i]) * t; y = B.pos[2 * i + 1] + (y - B.pos[2 * i + 1]) * t; col = mixHex(this.color(this.prev, i), col, t); }
+        s.screen[2 * i] = x; s.screen[2 * i + 1] = y;
+        if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
+        dot(c, x, y, this.fits[this.cur].K === 1 && !B ? 1.6 : 1.8, col, .55 * this.appear);
       }
-      c.globalAlpha=1; c.strokeStyle=INK; c.lineWidth=1.5; c.setLineDash([4,3]); c.stroke(); c.setLineDash([]);
-      c.fillStyle=MUTED; c.textAlign="center"; c.textBaseline="top";
-      for (let v=this.min;v<=this.max;v+=2) c.fillText(String(v),L+(v-this.min)/(this.max-this.min)*pw,B+3);
-      c.fillText("Activation",L+pw/2,h-15);
+      if (B) B.axes(1 - t);
+      A.axes(t * this.appear);
+      if (this.hover >= 0) ring(c, [s.screen[2 * this.hover], s.screen[2 * this.hover + 1]]);
+      c.globalAlpha = 1;
+    }
+    // target distribution, stacked by the experts of the current fit
+    drawHist(c, w, h) {
+      const D = this.data, nb = 30, top = Math.ceil(this.amax);
+      const L = 30, R = 8, T = 22, B = h - 26, pw = w - L - R;
+      const bin = v => Math.min(nb - 1, Math.floor(v / top * nb));
+      const f = this.cur >= 0 ? this.fits[this.cur] : null, show = f ? this.appear * (this.prev >= 0 ? this.t : 1) : 0;
+      const K = f ? f.K : 0;
+      const counts = Array.from({length: Math.max(K, 1)}, () => new Array(nb).fill(0)), all = new Array(nb).fill(0);
+      for (let i = 0; i < this.n; i++) {
+        const b = bin(D.a[i]); all[b]++;
+        if (f) counts[f.assign[i]][b]++;
+      }
+      const ymax = Math.max(...all);
+      const X = b => L + b / nb * pw, Y = v => B - (B - T) * v / ymax;
+      c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
+      c.beginPath(); c.moveTo(L, T); c.lineTo(L, B); c.lineTo(w - R, B); c.stroke();
+      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText("images", L, T - 6);
+      c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(String(ymax), L - 4, Y(ymax)); c.fillText("0", L - 4, B);
+      for (let b = 0; b < nb; b++) {
+        c.fillStyle = "#e2ddd8"; c.globalAlpha = 1;
+        c.fillRect(X(b) + .5, Y(all[b]), pw / nb - 1, B - Y(all[b]));
+        if (!f || show <= 0 || K === 1) continue;
+        let y = B;
+        f.slots.forEach(k => {
+          const v = counts[k][b]; if (!v) return;
+          const hh = (B - T) * v / ymax;
+          c.fillStyle = f.colors[k]; c.globalAlpha = .85 * show;
+          c.fillRect(X(b) + .5, y - hh, pw / nb - 1, hh); y -= hh;
+        });
+      }
+      c.globalAlpha = 1; c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
+      for (let v = 0; v <= top; v += 2) c.fillText(String(v), L + v / top * pw, B + 4);
+      c.fillText("activation", L + pw / 2, B + 4 + 13);
+    }
+    // held-out R² of each fit; a bar appears once PFAD reaches that K, and clicking a bar jumps there
+    drawBars(c, w, h) {
+      const tau = this.data.tau, n = this.fits.length;
+      const L = 58, R = 46, T = 20, row = this.barRow = (h - T - 6) / n, pw = w - L - R;
+      this.barTop = T;
+      const X = v => L + v * pw;
+      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "bottom"; c.globalAlpha = 1;
+      c.fillText("held-out R²", L, T - 4);
+      this.fits.forEach((f, j) => {
+        const y = T + j * row, bh = Math.min(16, row * .62), yb = y + (row - bh) / 2;
+        const grow = this.cur < 0 || j > this.cur ? 0 : j < this.cur ? 1 : this.appear * (this.prev >= 0 && this.prev < j ? this.t : 1);
+        const on = j === this.cur;
+        c.globalAlpha = 1; c.fillStyle = "#efebe7";
+        c.beginPath(); c.roundRect(L, yb, pw, bh, bh / 2); c.fill();
+        if (grow > 0) {
+          c.globalAlpha = on ? 1 : .55; c.fillStyle = FIT_COLORS[j];
+          c.beginPath(); c.roundRect(L, yb, Math.max(bh, X(f.val_r2 * grow) - L), bh, bh / 2); c.fill();
+          c.globalAlpha = on ? 1 : .7; c.fillStyle = INK; c.textAlign = "left"; c.textBaseline = "middle";
+          c.fillText(f.val_r2.toFixed(2), X(f.val_r2 * grow) + 6, yb + bh / 2);
+        }
+        const font = c.font;
+        if (on) c.font = `600 ${font}`;
+        c.globalAlpha = 1; c.fillStyle = on ? INK : MUTED; c.textAlign = "right"; c.textBaseline = "middle";
+        c.fillText(`K = ${f.K}`, L - 10, yb + bh / 2);
+        c.font = font;
+      });
+      const tx = X(tau);
+      c.globalAlpha = 1; c.strokeStyle = INK; c.lineWidth = 1; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(tx, T - 2); c.lineTo(tx, h - 4); c.stroke(); c.setLineDash([]);
+      c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "bottom";
+      c.fillText(`τ = ${tau}`, tx, T - 4);
     }
   }
 
@@ -433,6 +452,7 @@
       this.order = Array.from({length: this.n}, (_, i) => i).sort((i, j) => P.c[i] - P.c[j]);
       const [dog, vehicle] = D.experts.map((_, k) => this.order.filter(i => P.e[i] === k));
       this.colorOrder = [...this.order.filter(i => P.e[i] < 0), ...vehicle, ...dog];
+      this.byAct = Array.from({length: this.n}, (_, i) => i).sort((i, j) => P.a[i] - P.a[j]);
       this.box = [quantile(P.x, .001), quantile(P.x, .9995), quantile(P.y, .001), quantile(P.y, .9995)];
       this.threshold = 0;
       this.isolated = -1;
@@ -652,31 +672,31 @@
     }
     render(c, w, h) {
       const D = this.data, P = D.points;
-      const m = {l: 26, r: 8, t: 18, b: 26};
+      const m = {l: 22, r: 22, t: w < 480 ? 58 : 44, b: 22}, scale = clamp(w / 520, .55, 1);
       const {P: S, frame} = fitBox([this.box[0] - .04, this.box[1] + .04, this.box[2] - .04, this.box[3] + .04],
         [m.l, m.t, w - m.l - m.r, h - m.t - m.b]);
       const [fx0, fx1, fy0, fy1] = frame;
-      c.fillStyle = MUTED; c.textAlign = "left"; c.textBaseline = "top";
-      c.fillText("SigLIP2 projection", fx0, Math.max(0, fy0 - 20));
-      c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = 1;
-      c.beginPath(); c.moveTo(fx0, fy0); c.lineTo(fx0, fy1); c.lineTo(fx1, fy1); c.stroke();
-      c.fillStyle = MUTED; c.textAlign = "center"; c.textBaseline = "top";
-      for (const tick of [-.2, 0, .2, .4, .6]) {
-        const [x, y] = S(tick, tick);
-        if (x >= fx0 && x <= fx1) c.fillText(String(tick), x, fy1 + 7);
-        if (y >= fy0 && y <= fy1) {
-          c.save(); c.textAlign = "right"; c.textBaseline = "middle";
-          c.fillText(String(tick), fx0 - 4, y); c.restore();
-        }
+      const font = c.font, small = font.replace(/[\d.]+px/, v => `${parseFloat(v) - 2}px`);
+      c.fillStyle = INK; c.textAlign = "left"; c.textBaseline = "top";
+      c.fillText("Every image in the plane of the two experts", 16, 13);
+      c.font = small; c.fillStyle = MUTED;
+      c.fillText("SigLIP2 embedding · dot size = activation", 16, 31);
+      c.font = font;
+      // faint grid in place of axes: the coordinates themselves carry no meaning
+      c.strokeStyle = LINE; c.lineWidth = 1; c.globalAlpha = .45; c.setLineDash([1, 4]);
+      for (let t = -.4; t <= 1.2; t += .2) {
+        const [x, y] = S(t, t);
+        if (x > fx0 + 2 && x < fx1 - 2) { c.beginPath(); c.moveTo(x, fy0); c.lineTo(x, fy1); c.stroke(); }
+        if (y > fy0 + 2 && y < fy1 - 2) { c.beginPath(); c.moveTo(fx0, y); c.lineTo(fx1, y); c.stroke(); }
       }
+      c.setLineDash([]); c.globalAlpha = 1;
 
       c.save(); c.beginPath(); c.rect(fx0, fy0, fx1 - fx0, fy1 - fy0); c.clip();
       const palette = D.experts.map((e, k) => mixHex(GREY, e.color, this.reveal[k]));
-      const order = this.reveal[0] > 0 ? this.colorOrder : this.order;
-      for (const i of order) {
+      for (const i of this.byAct) {
         if (!this.visible(i)) continue;
         const [x, y] = S(P.x[i], P.y[i]);
-        dot(c, x, y, (.7 + 2.5 * (P.a[i] / this.amax) ** 1.6), palette[P.e[i]] || GREY, allocAlpha(P.c[i]));
+        dot(c, x, y, scale * (.8 + 2.6 * (P.a[i] / this.amax) ** 1.6), palette[P.e[i]] || GREY, allocAlpha(P.c[i]) * .9);
       }
       const span = Math.hypot(fx1 - fx0, fy1 - fy0), labels = [];
       D.plane.experts.forEach((g, k) => {
@@ -687,43 +707,54 @@
           const s0 = (L - g.base) / g.gain;
           if (s0 > g.ext * 1.05 || s0 < 0) continue;
           const [ax, ay] = S(s0 * v[0], s0 * v[1]);
-          c.globalAlpha = .65 * progress; c.strokeStyle = col; c.lineWidth = 1.1; c.setLineDash([5, 4]);
+          c.globalAlpha = .45 * progress; c.strokeStyle = col; c.lineWidth = 1; c.setLineDash([3, 4]);
           c.beginPath(); c.moveTo(ax - d[0] * span, ay - d[1] * span); c.lineTo(ax + d[0] * span, ay + d[1] * span); c.stroke();
           c.setLineDash([]);
-          const off = k === 0 ? 15 : -15;
-          labels.push([`${L}σ`, ax + d[0] * off, ay + d[1] * off, col, "", progress]);
+          const off = k === 0 ? 14 : -14;
+          labels.push([`${L}σ`, ax + d[0] * off, ay + d[1] * off, col, "600", progress]);
         }
       });
       c.restore();
+      c.textAlign = "center"; c.textBaseline = "middle"; c.font = small;
+      labels.forEach(t => halo(c, ...t));
+      c.font = font;
       const [ox, oy] = S(0, 0);
+      const both = this.isolated < 0 ? this.reveal[1] : 0;
+      if (both) {
+        const a1 = Math.atan2(D.plane.experts[1].v[1], D.plane.experts[1].v[0]);
+        const rad = .16 * (fx1 - fx0);
+        c.globalAlpha = both; c.strokeStyle = INK; c.lineWidth = 1;
+        c.beginPath(); c.arc(ox, oy, rad, -a1, 0); c.stroke();
+        c.textAlign = "left"; c.textBaseline = "middle";
+        halo(c, `${Math.round(a1 * 180 / Math.PI)}°`, ox + rad * 1.1 * Math.cos(-a1 / 2), oy + rad * 1.1 * Math.sin(-a1 / 2), INK, "600", both);
+        c.globalAlpha = 1;
+      }
       D.plane.experts.forEach((g, k) => {
         const progress = this.reveal[k];
         if (progress < .12 || (this.isolated >= 0 && this.isolated !== k)) return;
         const [tx, ty] = S(g.v[0] * g.ext * progress, g.v[1] * g.ext * progress);
-        arrow(c, ox, oy, tx, ty, D.experts[k].color, 2.4, progress);
-        c.textAlign = k === 0 ? "right" : "left"; c.textBaseline = k === 0 ? "top" : "middle";
+        arrow(c, ox, oy, tx, ty, D.experts[k].color, 2.6, progress);
         const labelAlpha = clamp((progress - .7) / .3, 0, 1);
-        if (!labelAlpha) return;
-        const label = D.experts[k].label;
-        const x = k === 0 ? Math.max(tx, c.measureText(label).width + 4) : Math.min(tx + 8, w - c.measureText(label).width - 4);
-        halo(c, label, x, k === 0 ? ty + 9 : ty, D.experts[k].color, "600", labelAlpha);
+        if (labelAlpha) this.pill(c, D.experts[k].label, tx, ty, g.v, D.experts[k].color, labelAlpha, [fx0, fx1, fy0, fy1]);
       });
-      c.textAlign = "center"; c.textBaseline = "middle";
-      const font = c.font;
-      c.font = font.replace(/[\d.]+px/, v => `${parseFloat(v) - 2}px`);
-      labels.forEach(t => halo(c, ...t));
-      c.font = font;
-      const both = this.isolated < 0 ? this.reveal[1] : 0;
-      if (both) {
-        const a1 = Math.atan2(D.plane.experts[1].v[1], D.plane.experts[1].v[0]);
-        const rad = .2 * (fx1 - fx0);
-        c.globalAlpha = both; c.strokeStyle = INK; c.lineWidth = 1.1;
-        c.beginPath(); c.arc(ox, oy, rad, -a1, 0); c.stroke();
-        c.textAlign = "left";
-        halo(c, `${Math.round(a1 * 180 / Math.PI)}°`, ox + rad * 1.08 * Math.cos(-a1 / 2), oy + rad * 1.08 * Math.sin(-a1 / 2), INK, "", both);
-      }
       const origin = this.isolated < 0 ? Math.max(...this.reveal) : this.reveal[this.isolated];
-      if (origin) dot(c, ox, oy, 3, INK, origin);
+      if (origin) dot(c, ox, oy, 3.2, INK, origin);
+    }
+    // expert name in a filled pill just past the arrow tip, kept inside the frame
+    pill(c, text, tx, ty, v, color, alpha, [x0, x1, y0, y1]) {
+      const font = c.font;
+      c.font = font.replace(/^(italic )?/, "$1600 ");
+      const tw = c.measureText(text).width, ph = 20, pw = tw + 18;
+      const len = Math.hypot(v[0], v[1]) || 1, ux = v[0] / len, uy = -v[1] / len;
+      let cx = tx + ux * (pw / 2 + 8), cy = ty + uy * (ph / 2 + 8);
+      if (Math.abs(uy) < .5) { cx = tx - pw / 2; cy = ty + ph / 2 + 10; }     // flat arrow: label sits under its tip
+      cx = clamp(cx, x0 + pw / 2, x1 - pw / 2); cy = clamp(cy, y0 + ph / 2, y1 - ph / 2);
+      c.globalAlpha = alpha;
+      c.fillStyle = color;
+      c.beginPath(); c.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, ph / 2); c.fill();
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(text, cx, cy + .5);
+      c.globalAlpha = 1; c.font = font;
     }
   }
 
@@ -737,7 +768,7 @@
       this.angle = 90; this.share = .5;
       const PRESETS = [
         ["Same direction", 0, .5], ["Orthogonal", 90, .5], ["One rare expert", 90, .06],
-        ["Dogs and vehicles", Math.acos(.635) * 180 / Math.PI, .386],
+        ["Dogs and vans", Math.acos(.678) * 180 / Math.PI, .322],
       ];
       const bar = el("div", "nf-bar nf-presets");
       this.presetButtons = PRESETS.map(([name, ang, share]) => {
