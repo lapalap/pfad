@@ -8,6 +8,8 @@ const copyStatus = document.getElementById("copy-status");
 const paperSource = "./paper.md";
 
 function parsePaper(source) {
+  // GitHub Pages (Jekyll) strips the leading YAML block of paper.md; without Jekyll, drop it here.
+  source = source.replace(/^---\r?\n(?!\s*\{)[\s\S]*?\r?\n---\r?\n(?=---)/, "");
   const frontMatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!frontMatter) throw new Error("paper.md needs JSON metadata between --- lines.");
   return {
